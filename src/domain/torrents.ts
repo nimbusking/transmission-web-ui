@@ -251,12 +251,10 @@ export function applyDelta(
 }
 function primaryStatus(t: Torrent) {
   if (t.status === 0) return 'paused';
+  if (t.status === 1 || t.status === 2) return 'checking';
   if (hasError(t)) return 'error';
   if (hasWarning(t)) return 'warning';
   switch (t.status) {
-    case 1:
-    case 2:
-      return 'checking';
     case 3:
     case 4:
       return 'downloading';

@@ -44,8 +44,8 @@ it.each([
 
 it.each([
   [0, 'paused', 'paused', 'paused', false],
-  [1, 'checking', 'error', 'warning', false],
-  [2, 'checking', 'error', 'warning', false],
+  [1, 'checking', 'checking', 'checking', false],
+  [2, 'checking', 'checking', 'checking', false],
   [3, 'downloading', 'error', 'warning', false],
   [4, 'downloading', 'error', 'warning', true],
   [5, 'seeding', 'error', 'warning', false],

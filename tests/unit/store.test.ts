@@ -2,6 +2,11 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { mount } from '@vue/test-utils';
+import { createI18n } from 'vue-i18n';
+import SidebarNavigation from '../../src/components/SidebarNavigation.vue';
+import { selectTorrents } from '../../src/domain/torrents';
+import { en } from '../../src/i18n/messages';
 import { useAppStore } from '../../src/stores/app';
 vi.mock('../../src/i18n', () => ({ setLanguage: async () => {} }));
 let app: ReturnType<typeof useAppStore>;
@@ -404,6 +409,54 @@ it('batch cancellation stops future commands while allowing the submitted item t
   ]);
   expect(calls.filter((call) => call.method === 'torrent-verify')).toHaveLength(1);
   expect(app.operationBusy).toBe(false);
+});
+it('moves a paused error into verification until the daemon reports it stopped again', async () => {
+  const row = { id: 1, hashString: 'one', downloadDir: '/data', status: 6, error: 3 };
+  rows = [row];
+  await app.refresh(true);
+  intercept = (body) => {
+    if (body.method === 'torrent-stop') row.status = 0;
+    if (body.method === 'torrent-verify') row.status = 1;
+    return undefined;
+  };
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const sidebar = mount(SidebarNavigation, {
+    props: { status: 'all', folder: null, tracker: null, label: null },
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
+  });
+  const expectCategory = (expected: 'paused' | 'checking' | 'error') => {
+    for (const status of ['paused', 'checking', 'error'] as const) {
+      const ids = selectTorrents(
+        app.torrents,
+        { status, search: '', sortKey: 'id', descending: false },
+        app.settings,
+      ).map((torrent) => torrent.id);
+      expect(ids).toEqual(status === expected ? [row.id] : []);
+      expect(sidebar.get(`[title="${en[status]}"] .tree-number`).text()).toBe(`[${ids.length}]`);
+    }
+  };
+  try {
+    expectCategory('error');
+    await app.execute('torrent-stop', app.targets([row.id]));
+    expectCategory('paused');
+    await app.execute('torrent-verify', app.targets([row.id]));
+    expectCategory('checking');
+    row.status = 2;
+    await app.refresh();
+    expectCategory('checking');
+    row.status = 0;
+    await app.refresh();
+    expectCategory('paused');
+    expect(app.byId.get(row.id)?.error).toBe(3);
+  } finally {
+    sidebar.unmount();
+  }
 });
 it('statistics retain stale values on failure and clear across reconnect generations', async () => {
   intercept = (body) =>
