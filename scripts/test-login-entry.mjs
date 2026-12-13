@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 const root = process.cwd();
 const name = `twui-login-${Date.now()}`;
-const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 60000 });
+const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 180000 });
 const temp = `${root}/artifacts/${name}`;
 await mkdir(temp, { recursive: true });
 await writeFile(

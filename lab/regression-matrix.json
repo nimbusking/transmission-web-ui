@@ -1,0 +1,48 @@
+{
+  "daemons": [
+    {
+      "version": "3.00",
+      "port": 19091,
+      "authPort": null,
+      "default": false,
+      "service": "tr3",
+      "authService": null
+    },
+    {
+      "version": "4.0.0",
+      "port": 19092,
+      "authPort": null,
+      "default": true,
+      "service": "tr4-base",
+      "authService": null
+    },
+    {
+      "version": "4.0.6",
+      "port": 19093,
+      "authPort": 19094,
+      "default": true,
+      "service": "tr4",
+      "authService": "tr-auth"
+    },
+    {
+      "version": "4.1.4",
+      "port": 19095,
+      "authPort": 19090,
+      "default": true,
+      "service": "tr4-current",
+      "authService": "tr-current-auth"
+    },
+    {
+      "version": "4.1.5",
+      "port": 19087,
+      "authPort": 19086,
+      "default": true,
+      "service": "tr415",
+      "authService": "tr415-auth"
+    }
+  ],
+  "synocommunity": {
+    "previous": "4.1.4-32",
+    "current": "4.1.5-33"
+  }
+}

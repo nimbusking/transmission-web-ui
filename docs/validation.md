@@ -1,5 +1,67 @@
 # 重构验证记录
 
+## 统一回归（版本更新标准流程）
+
+适用于每次版本更新与发布前的本地全链路回归及 NAS 实机验收，目标是以一条命令完成静态检查、打包、多版本真实 daemon 协议/浏览器与安装部署回归，确保“被测的包就是发布的包”，并产出可审核的 `docs/validation-evidence/<x.y.z>/REPORT.md`。
+
+### 标准流程
+
+1. 上游核对与 OpenSpec 方案审批
+2. 实施（开发中可随时运行 `npm run regress` 以候选包自查）
+3. 提交代码
+4. 运行 `npm run regress -- --version <x.y.z> --release`（打包并对发行包执行全链路回归，生成报告）
+5. 用户审核 `docs/validation-evidence/<x.y.z>/REPORT.md`
+6. 用户在 NAS 上安装发行包
+7. 用户在本机终端运行 `npm run accept:nas -- --url http://<NAS地址>:9091 --expect <x.y.z>`
+8. 报告自动补入 NAS 实机验收结果并提交
+9. 经用户确认后发布 Release
+
+### 命令与参数
+
+| 命令 / 参数 | 说明 |
+| --- | --- |
+| `npm run regress -- --version <x.y.z>` | 目标版本号（默认取 `package.json` 的 `version`，不一致则报错） |
+| `  --release` | 发行包模式：要求工作区干净且 HEAD 为发布提交，包标为“发行包”；默认模式允许未提交改动，包标为“候选包”（仅供自查，不得发布） |
+| `  --browsers auto\|chromium\|all` | 浏览器范围（默认 `auto`：对比上一发布 tag 到工作区改动，命中 `src/`、`index.html`、`public/`、`vite.config.*` 或 `package.json` 依赖字段时跑 Chromium/Firefox/WebKit 真实用例 + 全量 mock e2e；否则仅 Chromium 跑真实用例） |
+| `  --with-3.00` | 将 Transmission 3.00 加入本次回归矩阵 |
+| `  --keep-lab` | 回归结束后保留 lab 容器（默认自动 `npm run lab:down`） |
+| `npm run regress:preflight` | 独立运行环境预检（只检查，不修改系统、不执行 sudo；支持 `--pull` 拉取/构建缺失镜像、`--allow-running-lab`、`--json <路径>`） |
+| `npm run accept:nas -- --url <url> [--expect <x.y.z>]` | NAS 实机验收：`--url` 必填（如 `http://<NAS地址>:9091`），`--expect` 为期望 UI 版本（默认取 `package.json` 的 `version`） |
+
+- 失败排查：各阶段完整日志位于 `artifacts/regression/<x.y.z>/logs/`，浏览器 trace 与原始 JSON 位于 `artifacts/regression/<x.y.z>/`（均不入库），失败摘录汇总在 `REPORT.md`。
+- 本机自测验收脚本本身时，可在本地 lab 上运行 `node scripts/accept-nas-selftest.mjs`。
+
+### 阶段说明与判定规则
+
+| 阶段 | 内容 | 失败策略 |
+| --- | --- | --- |
+| P 预检 | Docker/containerd、数据盘 ≥ 20 GB、SELinux 标签、端口占用、lab/Playwright 镜像、Node 与 `openspec` | 立即停止，不启动任何容器 |
+| S0 静态 | `format:check`、`lint`、`typecheck`、`test`、`build`、`check:size`、`spec:validate`、`test:installer` | 立即停止 |
+| S4 打包 | `package:nas` 打包并校验 SHA256、manifest 版本与 commit，解出 `web/` 作为后续被测包 | 立即停止 |
+| lab 重建 | 以新卷重建 lab（`down -v` 后 `up`）并等待矩阵内 daemon RPC 就绪 | 停止依赖 lab 的后续阶段 |
+| S1 协议 | 矩阵内每个版本依次跑 `test:rpc`、`test:controls`、`test:match`、`test:settings`、`test:download` | 继续并汇总 |
+| S2 浏览器功能 | `tests/regression/` 真实 daemon 用例（R1–R14，每版本保存关于页截图）；按 `--browsers` 条件加跑全量 mock e2e | 继续并汇总 |
+| S3 安装部署 | 自动构建上一发布 tag 基线安装器，以 S4 产物跑 `installer:cwd`、`synocommunity`、`installer:login`、`login-entry`、`nas-simulation` | 继续并汇总 |
+
+判定与重试规则：
+- S1–S3 不因单项失败中断，以便一次暴露全部问题；任一项失败则总结论为 FAIL，报告标注该包**不得发布**。
+- 断言失败一律不重试，直接记 FAIL。
+- 仅基础设施类错误（镜像拉取超时、Docker 网络创建失败、容器启动超时等）自动重试一次，并在报告中记录。
+- 无“允许失败”的用例；未执行项必须在报告中列出并写明原因，不得静默跳过。
+
+### 版本矩阵
+
+- 矩阵单一来源为 `lab/regression-matrix.json`：默认执行 `default: true` 的 4.x 版本（4.0.0、4.0.6、4.1.4、4.1.5），3.00 通过 `--with-3.00` 可选加入；SynoCommunity 套件版本对（`previous` / `current`）亦在此维护。
+- 新增 Transmission 版本只需修改两处：在 `lab/regression-matrix.json` 加一行，在 `lab/compose.yaml` 加一个服务。
+
+### NAS 验收的安全约束与隐私
+
+- **凭据安全**：运行 `accept:nas` 时在终端交互输入用户名与密码（密码不回显），仅存于内存并通过环境变量传入容器，不写入命令行参数、文件、日志或报告。
+- **RPC 写保护**：浏览器侧拦截所有 RPC 请求，仅放行读类方法及 `ids` 仅含本次临时测试任务（`twui-accept-<uuid>`，45 字节私有种子，无外部流量）的写类方法；其余写请求（含任何 `session-set` 及 `port-test`）一律不放行，直接拦下并判 FAIL，确保已有任务与配置不受任何写操作影响。
+- **配置一致性**：验收前后各读取一次 `session-get` 并比对，确认服务端设置完全一致。
+- **清理与中断兜底**：无论成功、失败、异常退出或按 Ctrl-C（SIGINT/SIGTERM），均会执行清理；测试容器退出后宿主安全网会按临时任务哈希再次核验并兜底删除（删除本地数据）。若仍无法清理，终端与报告会输出任务名、哈希及手工删除指引。
+- **隐私保护**：报告仅记录任务数量与检查通过与否，不记录 NAS 地址或已有任务名称，输出日志自动脱敏；入库截图仅保留关于页，其余截图与 `nas-acceptance.json` 保留在 `artifacts/regression/<x.y.z>/`。
+
 ## 本轮完整Git交付前复核（2026-11-16）
 
 104项unit（13文件）、OpenSpec strict、old816及git diff检查通过，远程fetch后origin/main与本地提交基线一致。交付包含本轮全部源码、测试、规格、文档和精简JSON证据；构建/归档/实验数据继续按既有.gitignore保留本机，不因此重新构建或替换已运行快照。各轮浏览器、真实daemon与安装/性能/DSM限制仍以各自证据为准，不将Git提交视为补齐未验项目。

@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { transformWithEsbuild } from 'vite';
 import { fixture } from '../tests/fixtures/torrent.mjs';
+import { selectDaemons } from './lib/matrix.mjs';
 // Exercise the production client, not a second implementation of the protocol.
 const { code } = await transformWithEsbuild(
   await readFile('src/services/rpc.ts', 'utf8'),
@@ -13,13 +14,8 @@ await mkdir('.lab', { recursive: true });
 await writeFile('.lab/rpc.mjs', code);
 const { RpcClient } = await import('../.lab/rpc.mjs');
 const results = [];
-for (const [port, version] of [
-  [19091, '3.00'],
-  [19092, '4.0.0'],
-  [19093, '4.0.6'],
-  [19095, '4.1.4'],
-  [19087, '4.1.5'],
-]) {
+const daemons = selectDaemons();
+for (const { port, version, service } of daemons) {
   const client = new RpcClient(`http://127.0.0.1:${port}/transmission/rpc`),
     session = await client.session();
   console.log(`Testing Transmission ${session.version}`);
@@ -34,13 +30,6 @@ for (const [port, version] of [
     'speed-limit-up': session['speed-limit-up'],
     'speed-limit-up-enabled': session['speed-limit-up-enabled'],
   };
-  const service = {
-    19091: 'tr3',
-    19092: 'tr4-base',
-    19093: 'tr4',
-    19095: 'tr4-current',
-    19087: 'tr415',
-  }[port];
   const runPython = (source) =>
     execFileSync('docker', [
       'compose',
@@ -188,11 +177,7 @@ for (const [port, version] of [
     if (hash) await client.call('torrent-remove', { ids: [hash], 'delete-local-data': true });
   }
 }
-for (const [port, version] of [
-  [19094, '4.0.6'],
-  [19090, '4.1.4'],
-  [19086, '4.1.5'],
-]) {
+for (const { authPort: port, version } of daemons.filter((daemon) => daemon.authPort !== null)) {
   const auth = new RpcClient(`http://127.0.0.1:${port}/transmission/rpc`);
   await assert.rejects(auth.session(), { kind: 'auth' });
   auth.authenticate('lab', 'lab-only-password');

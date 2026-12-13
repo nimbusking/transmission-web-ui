@@ -1,6 +1,7 @@
 import { build } from 'vite';
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
+import { selectDaemons } from './lib/matrix.mjs';
 await build({
   configFile: false,
   logLevel: 'error',
@@ -13,7 +14,7 @@ await build({
 const { SESSION_FIELDS } = await import('../.lab/settings-model/fields.js');
 const script = await readFile('tests/fixtures/settings-rpc.py', 'utf8'),
   results = [];
-for (const version of ['3.00', '4.0.0', '4.0.6', '4.1.4', '4.1.5']) {
+for (const { version } of selectDaemons()) {
   const name = `twui-settings-check-${version.replaceAll('.', '-')}-${Date.now()}`;
   let started = false;
   try {

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { transformWithEsbuild } from 'vite';
 import { bencode } from '../tests/fixtures/torrent.mjs';
+import { selectDaemons } from './lib/matrix.mjs';
 await mkdir('.lab/fixtures', { recursive: true });
 const name = `twui-local-download-${Date.now()}`,
   payload = Buffer.alloc(1024 * 1024);
@@ -74,13 +75,7 @@ try {
   await seed.call('torrent-add', { metainfo: torrent.toString('base64'), paused: true });
   await wait(seed, (row) => row?.status === 0 && row.percentDone === 1);
   await seed.call('torrent-start', { ids: [hash] });
-  for (const [port, service] of [
-    [19091, 'tr3'],
-    [19092, 'tr4-base'],
-    [19093, 'tr4'],
-    [19095, 'tr4-current'],
-    [19087, 'tr415'],
-  ]) {
+  for (const { port, service } of selectDaemons()) {
     const client = new RpcClient(`http://127.0.0.1:${port}/transmission/rpc`);
     all.push(client);
     // URL loading also exercises the real daemon's HTTP torrent-add path.

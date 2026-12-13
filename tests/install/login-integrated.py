@@ -130,9 +130,10 @@ config.write_text(original_config + '\n# externally changed\n')
 run('--mode', 'package', '--check', success=False)
 assert os.readlink(root / 'web') == first_web
 config.write_text(original_config)
-if read_package_version() != '4.1.5-33':
+target_package_version = os.environ.get('TWUI_SC_CURRENT') or '4.1.5-33'
+if read_package_version() != target_package_version:
     pre_upgrade_pid = daemon_pid()
-    set_package_version('4.1.5-33')
+    set_package_version(target_package_version)
     subprocess.run(['synopkg', 'stop', 'transmission'], check=True)
     subprocess.run(['synopkg', 'start', 'transmission'], check=True)
     wait_daemon_ready(port(), previous_pid=pre_upgrade_pid)

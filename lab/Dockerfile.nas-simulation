@@ -1,11 +1,20 @@
-FROM twui-lab/transmission:4.1.4 AS tr414
-FROM twui-lab/transmission:4.1.5 AS tr415
-FROM twui-lab/login-installer-test:local
+ARG SC_PREVIOUS_DAEMON=4.1.4
+ARG SC_CURRENT_DAEMON=4.1.5
+ARG PREV_TRANSMISSION_IMAGE=twui-lab/transmission:${SC_PREVIOUS_DAEMON}
+ARG CURR_TRANSMISSION_IMAGE=twui-lab/transmission:${SC_CURRENT_DAEMON}
+ARG LOGIN_INSTALLER_TEST_IMAGE=twui-lab/login-installer-test:local
 
-COPY --from=tr414 /usr/local /opt/appstore-4.1.4
-COPY --from=tr415 /usr/local /opt/appstore-4.1.5
+FROM ${PREV_TRANSMISSION_IMAGE} AS tr_prev
+FROM ${CURR_TRANSMISSION_IMAGE} AS tr_curr
+FROM ${LOGIN_INSTALLER_TEST_IMAGE}
+
+ARG SC_PREVIOUS_DAEMON=4.1.4
+ARG SC_CURRENT_DAEMON=4.1.5
+
+COPY --from=tr_prev /usr/local /opt/appstore-${SC_PREVIOUS_DAEMON}
+COPY --from=tr_curr /usr/local /opt/appstore-${SC_CURRENT_DAEMON}
 
 RUN mkdir -p /volume1/@appstore /volume1/@appdata/transmission /volume1/@apphome/transmission /volume1/downloads \
-    && ln -s /opt/appstore-4.1.4 /volume1/@appstore/transmission \
-    && /opt/appstore-4.1.4/bin/transmission-daemon --version \
-    && /opt/appstore-4.1.5/bin/transmission-daemon --version
+    && ln -s "/opt/appstore-${SC_PREVIOUS_DAEMON}" /volume1/@appstore/transmission \
+    && "/opt/appstore-${SC_PREVIOUS_DAEMON}/bin/transmission-daemon" --version \
+    && "/opt/appstore-${SC_CURRENT_DAEMON}/bin/transmission-daemon" --version

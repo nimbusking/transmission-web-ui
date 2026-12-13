@@ -1,8 +1,13 @@
 #!/bin/sh
-# Run the isolated Docker NAS replica simulation (SynoCommunity 4.1.4-32 -> 4.1.5-33, 2.1.7 -> 2.1.8).
-# Optional environment variables (container paths rooted at /repo/):
-#   TWUI_TEST_INSTALLER      Candidate installer path (default: /repo/artifacts/nas-2.1.8/install-transmission-web-ui.sh)
-#   TWUI_BASELINE_INSTALLER  Baseline installer path (default: /repo/artifacts/baseline-2.1.7/install-transmission-web-ui.sh)
+# Run the isolated Docker NAS replica simulation (SynoCommunity package & UI upgrade/rollback).
+# Optional environment variables (installer paths rooted at /repo/):
+#   TWUI_TEST_INSTALLER         Candidate installer path (default: /repo/artifacts/nas-${TWUI_CANDIDATE_VERSION:-2.1.8}/install-transmission-web-ui.sh)
+#   TWUI_BASELINE_INSTALLER     Baseline installer path (default: /repo/artifacts/baseline-${TWUI_BASELINE_VERSION:-2.1.7}/install-transmission-web-ui.sh)
+#   TWUI_SC_PREVIOUS            Previous SynoCommunity package version (default: 4.1.4-32)
+#   TWUI_SC_CURRENT             Current SynoCommunity package version (default: 4.1.5-33)
+#   TWUI_BASELINE_VERSION       Baseline UI version override (default: read from baseline installer or 2.1.7)
+#   TWUI_CANDIDATE_VERSION      Candidate UI version override (default: read from candidate installer or 2.1.8)
+#   TWUI_SIMULATION_EVIDENCE_DIR Output directory for nas-simulation.json (default: docs/validation-evidence/transmission-<current-daemon>)
 set -eu
 repo=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 cd "$repo"
@@ -14,8 +19,15 @@ to_host_path() {
   esac
 }
 
-installer=${TWUI_TEST_INSTALLER:-/repo/artifacts/nas-2.1.8/install-transmission-web-ui.sh}
-baseline=${TWUI_BASELINE_INSTALLER:-/repo/artifacts/baseline-2.1.7/install-transmission-web-ui.sh}
+sc_prev=${TWUI_SC_PREVIOUS:-4.1.4-32}
+sc_curr=${TWUI_SC_CURRENT:-4.1.5-33}
+sc_prev_daemon=${sc_prev%%-*}
+sc_curr_daemon=${sc_curr%%-*}
+baseline_version_default=${TWUI_BASELINE_VERSION:-2.1.7}
+candidate_version_default=${TWUI_CANDIDATE_VERSION:-2.1.8}
+
+installer=${TWUI_TEST_INSTALLER:-/repo/artifacts/nas-${candidate_version_default}/install-transmission-web-ui.sh}
+baseline=${TWUI_BASELINE_INSTALLER:-/repo/artifacts/baseline-${baseline_version_default}/install-transmission-web-ui.sh}
 
 installer_host=$(to_host_path "$installer")
 baseline_host=$(to_host_path "$baseline")
@@ -57,31 +69,49 @@ for (const file of source.files) {
 }
 '
 
-for base_image in twui-lab/transmission:4.1.4 twui-lab/transmission:4.1.5; do
+for base_image in "twui-lab/transmission:${sc_prev_daemon}" "twui-lab/transmission:${sc_curr_daemon}"; do
   docker image inspect "$base_image" >/dev/null 2>&1 || {
     printf 'Error: required base image missing: %s (build via lab/compose.yaml first)\n' "$base_image" >&2
     exit 1
   }
 done
 
-docker build -f lab/Dockerfile.synocommunity -t twui-lab/synocommunity:4.1.5-33 .
-docker build -f lab/Dockerfile.installer-test -t twui-lab/installer-test:local .
+docker build -f lab/Dockerfile.synocommunity \
+  --build-arg "TRANSMISSION_IMAGE=twui-lab/transmission:${sc_curr_daemon}" \
+  -t "twui-lab/synocommunity:${sc_curr}" .
+docker build -f lab/Dockerfile.installer-test \
+  --build-arg "SYNO_IMAGE=twui-lab/synocommunity:${sc_curr}" \
+  -t twui-lab/installer-test:local .
 docker build -f lab/Dockerfile.login-installer-test -t twui-lab/login-installer-test:local .
-docker build -f lab/Dockerfile.nas-simulation -t twui-lab/nas-simulation:local .
+docker build -f lab/Dockerfile.nas-simulation \
+  --build-arg "SC_PREVIOUS_DAEMON=${sc_prev_daemon}" \
+  --build-arg "SC_CURRENT_DAEMON=${sc_curr_daemon}" \
+  -t twui-lab/nas-simulation:local .
 
 log_file=$(mktemp "${TMPDIR:-/tmp}/twui-nas-simulation.XXXXXXXX")
 trap 'rm -f "$log_file"' EXIT
 
-status=0
-docker run --rm --init --network none --entrypoint python3 \
+set -- \
   -e "TWUI_TEST_INSTALLER=$installer" \
   -e "TWUI_BASELINE_INSTALLER=$baseline" \
+  -e "TWUI_SC_PREVIOUS=$sc_prev" \
+  -e "TWUI_SC_CURRENT=$sc_curr"
+if [ -n "${TWUI_BASELINE_VERSION:-}" ]; then
+  set -- "$@" -e "TWUI_BASELINE_VERSION=$TWUI_BASELINE_VERSION"
+fi
+if [ -n "${TWUI_CANDIDATE_VERSION:-}" ]; then
+  set -- "$@" -e "TWUI_CANDIDATE_VERSION=$TWUI_CANDIDATE_VERSION"
+fi
+
+status=0
+docker run --rm --init --network none --entrypoint python3 \
+  "$@" \
   -v "$repo:/repo:ro,z" \
   twui-lab/nas-simulation:local /repo/tests/install/nas-simulation.py >"$log_file" 2>&1 || status=$?
 
 cat "$log_file"
 
-evidence_dir="$repo/docs/validation-evidence/transmission-4.1.5"
+evidence_dir=${TWUI_SIMULATION_EVIDENCE_DIR:-$repo/docs/validation-evidence/transmission-${sc_curr_daemon}}
 evidence_file="$evidence_dir/nas-simulation.json"
 mkdir -p "$evidence_dir"
 

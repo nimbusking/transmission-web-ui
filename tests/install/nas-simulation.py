@@ -1,4 +1,4 @@
-"""Isolated Docker NAS replica simulation for SynoCommunity 4.1.4-32 -> 4.1.5-33 and 2.1.7 -> 2.1.8."""
+"""Isolated Docker NAS replica simulation for SynoCommunity package and UI upgrade/rollback."""
 import base64
 import datetime
 import hashlib
@@ -25,10 +25,15 @@ SERVICE_USER = 'sc-transmission'
 SERVICE_UID = 12345
 SERVICE_GID = 12345
 
+SC_PREVIOUS = os.environ.get('TWUI_SC_PREVIOUS') or '4.1.4-32'
+SC_CURRENT = os.environ.get('TWUI_SC_CURRENT') or '4.1.5-33'
+SC_PREVIOUS_DAEMON = SC_PREVIOUS.split('-', 1)[0]
+SC_CURRENT_DAEMON = SC_CURRENT.split('-', 1)[0]
+
 PKG_ROOT = Path('/var/packages/transmission')
 APPSTORE_LINK = Path('/volume1/@appstore/transmission')
-APPSTORE_414 = Path('/opt/appstore-4.1.4')
-APPSTORE_415 = Path('/opt/appstore-4.1.5')
+APPSTORE_PREV = Path(f'/opt/appstore-{SC_PREVIOUS_DAEMON}')
+APPSTORE_CURR = Path(f'/opt/appstore-{SC_CURRENT_DAEMON}')
 APPDATA_DIR = Path('/volume1/@appdata/transmission')
 APPHOME_DIR = Path('/volume1/@apphome/transmission')
 DOWNLOAD_DIR = Path('/volume1/downloads')
@@ -45,13 +50,15 @@ INFO_PATH = PKG_ROOT / 'INFO'
 SYNOPKG_ACTIONS = Path('/tmp/synopkg-actions')
 RESULT_PATH = Path('/tmp/nas-simulation-result.json')
 
-BASELINE_INSTALLER = os.environ.get(
-    'TWUI_BASELINE_INSTALLER',
-    '/repo/artifacts/baseline-2.1.7/install-transmission-web-ui.sh',
+BASELINE_VERSION_ENV = (os.environ.get('TWUI_BASELINE_VERSION') or '').strip()
+CANDIDATE_VERSION_ENV = (os.environ.get('TWUI_CANDIDATE_VERSION') or '').strip()
+BASELINE_INSTALLER = (
+    os.environ.get('TWUI_BASELINE_INSTALLER')
+    or f'/repo/artifacts/baseline-{BASELINE_VERSION_ENV or "2.1.7"}/install-transmission-web-ui.sh'
 )
-CANDIDATE_INSTALLER = os.environ.get(
-    'TWUI_TEST_INSTALLER',
-    '/repo/artifacts/nas-2.1.8/install-transmission-web-ui.sh',
+CANDIDATE_INSTALLER = (
+    os.environ.get('TWUI_TEST_INSTALLER')
+    or f'/repo/artifacts/nas-{CANDIDATE_VERSION_ENV or "2.1.8"}/install-transmission-web-ui.sh'
 )
 
 FORBIDDEN_ENV_KEYS = ('HOME', 'XDG_DATA_HOME', 'TRANSMISSION_WEB_HOME', 'CLUTCH_HOME')
@@ -335,6 +342,8 @@ def main() -> int:
 
     baseline_archive = extract_bundled_archive(baseline_path, Path('/tmp/twui-archive-baseline'))
     candidate_archive = extract_bundled_archive(candidate_path, Path('/tmp/twui-archive-candidate'))
+    baseline_version = BASELINE_VERSION_ENV or baseline_archive['version'] or '2.1.7'
+    candidate_version = CANDIDATE_VERSION_ENV or candidate_archive['version'] or '2.1.8'
     baseline_index_bytes = (baseline_archive['web'] / 'index.html').read_bytes()
     candidate_index_bytes = (candidate_archive['web'] / 'index.html').read_bytes()
 
@@ -342,20 +351,26 @@ def main() -> int:
         'ok': False,
         'at': datetime.datetime.now(datetime.timezone.utc).isoformat().replace('+00:00', 'Z'),
         'scope': (
-            'Docker NAS replica simulation (--network none): SynoCommunity 4.1.4-32 -> 4.1.5-33 '
-            'real binary upgrade, baseline 2.1.7 block reproduction, candidate 2.1.8 hot update, '
-            'restore to 2.1.7, and re-upgrade to 2.1.8'
+            f'Docker NAS replica simulation (--network none): SynoCommunity {SC_PREVIOUS} -> {SC_CURRENT} '
+            f'real binary upgrade, baseline {baseline_version} block reproduction, candidate {candidate_version} hot update, '
+            f'restore to {baseline_version}, and re-upgrade to {candidate_version}'
         ),
+        'packageVersions': {
+            'previous': SC_PREVIOUS,
+            'current': SC_CURRENT,
+            'previousDaemon': SC_PREVIOUS_DAEMON,
+            'currentDaemon': SC_CURRENT_DAEMON,
+        },
         'installers': {
             'baseline': {
                 'path': str(baseline_path),
                 'sha256': sha256_file(baseline_path),
-                'version': baseline_archive['version'],
+                'version': baseline_version,
             },
             'candidate': {
                 'path': str(candidate_path),
                 'sha256': sha256_file(candidate_path),
-                'version': candidate_archive['version'],
+                'version': candidate_version,
             },
         },
         'paths': {
@@ -394,9 +409,9 @@ def main() -> int:
 
     try:
         # ------------------------------------------------------------------
-        # Step a: Build NAS replica environment & start 4.1.4 daemon
+        # Step a: Build NAS replica environment & start previous daemon
         # ------------------------------------------------------------------
-        begin_step('a', 'setup_nas_replica_414')
+        begin_step('a', f'setup_nas_replica_{SC_PREVIOUS_DAEMON}')
 
         try:
             pwd.getpwnam(SERVICE_USER)
@@ -425,7 +440,7 @@ def main() -> int:
 
         if APPSTORE_LINK.is_symlink() or APPSTORE_LINK.exists():
             APPSTORE_LINK.unlink()
-        APPSTORE_LINK.symlink_to(APPSTORE_414)
+        APPSTORE_LINK.symlink_to(APPSTORE_PREV)
 
         for d in (APPDATA_DIR, APPHOME_DIR, DOWNLOAD_DIR):
             os.chown(d, SERVICE_UID, SERVICE_GID)
@@ -443,20 +458,20 @@ def main() -> int:
 
         assert os.path.realpath(pkg_var_link) == str(APPDATA_DIR)
         assert os.readlink(pkg_target_link) == str(APPSTORE_LINK)
-        assert os.path.realpath(pkg_target_link) == str(APPSTORE_414)
+        assert os.path.realpath(pkg_target_link) == str(APPSTORE_PREV)
 
-        # Vendor fallback UI: mirror across 4.1.4, 4.1.5, and /usr/local (compiled CMAKE_INSTALL_PREFIX).
+        # Vendor fallback UI: mirror across previous, current, and /usr/local (compiled CMAKE_INSTALL_PREFIX).
         vendor_html = b'vendor-ui-preserved\n'
         for web_dir in (
-            APPSTORE_414 / 'share/transmission/public_html',
-            APPSTORE_415 / 'share/transmission/public_html',
+            APPSTORE_PREV / 'share/transmission/public_html',
+            APPSTORE_CURR / 'share/transmission/public_html',
             Path('/usr/local/share/transmission/public_html'),
         ):
             web_dir.mkdir(parents=True, exist_ok=True)
             (web_dir / 'index.html').write_bytes(vendor_html)
 
         INFO_PATH.write_text(
-            'package="transmission"\nmaintainer="SynoCommunity"\nversion="4.1.4-32"\n',
+            f'package="transmission"\nmaintainer="SynoCommunity"\nversion="{SC_PREVIOUS}"\n',
             encoding='utf-8',
         )
         Path('/etc.defaults/VERSION').write_text('DSM simulation only\n', encoding='utf-8')
@@ -533,15 +548,15 @@ exec sudo -u sc-transmission env -i \\
         SYNOPKG_ACTIONS.write_text('', encoding='utf-8')
 
         subprocess.run(['synopkg', 'start', 'transmission'], check=True)
-        pid_414 = wait_daemon_ready(9091)
+        pid_prev = wait_daemon_ready(9091)
         subprocess.run(['synopkg', 'status', 'transmission'], check=True)
 
-        env_keys_414 = proc_env_keys(pid_414)
+        env_keys_prev = proc_env_keys(pid_prev)
         for forbidden in FORBIDDEN_ENV_KEYS:
-            assert forbidden not in env_keys_414, (
-                f'Forbidden env var {forbidden} found in daemon /proc/{pid_414}/environ: {sorted(env_keys_414)}'
+            assert forbidden not in env_keys_prev, (
+                f'Forbidden env var {forbidden} found in daemon /proc/{pid_prev}/environ: {sorted(env_keys_prev)}'
             )
-        cmdline_414 = proc_cmdline(pid_414)
+        cmdline_prev = proc_cmdline(pid_prev)
         expected_cmdline = [
             '/volume1/@appstore/transmission/bin/transmission-daemon',
             '--config-dir',
@@ -551,29 +566,32 @@ exec sudo -u sc-transmission env -i \\
             '--logfile',
             '/volume1/@appdata/transmission/transmission.log',
         ]
-        assert cmdline_414 == expected_cmdline, f'Unexpected cmdline: {cmdline_414!r}'
-        exe_414 = proc_exe(pid_414)
-        assert exe_414 == '/opt/appstore-4.1.4/bin/transmission-daemon', f'Unexpected exe: {exe_414}'
+        assert cmdline_prev == expected_cmdline, f'Unexpected cmdline: {cmdline_prev!r}'
+        exe_prev = proc_exe(pid_prev)
+        expected_prev_exe = f'/opt/appstore-{SC_PREVIOUS_DAEMON}/bin/transmission-daemon'
+        assert exe_prev == expected_prev_exe, f'Unexpected exe: {exe_prev} (expected {expected_prev_exe})'
 
-        result['pids']['initial414'] = pid_414
+        result['pids']['initialPrevious'] = pid_prev
         finish_step(
             {
-                'pid': pid_414,
-                'exe': exe_414,
-                'cmdline': cmdline_414,
-                'envKeys': sorted(env_keys_414),
+                'pid': pid_prev,
+                'exe': exe_prev,
+                'cmdline': cmdline_prev,
+                'envKeys': sorted(env_keys_prev),
                 'forbiddenEnvAbsent': list(FORBIDDEN_ENV_KEYS),
             }
         )
 
         # ------------------------------------------------------------------
-        # Step b: Seed 3 local small torrents & verify 4.1.4 RPC
+        # Step b: Seed 3 local small torrents & verify previous daemon RPC
         # ------------------------------------------------------------------
-        begin_step('b', 'seed_torrents_and_verify_414_rpc')
+        begin_step('b', f'seed_torrents_and_verify_{SC_PREVIOUS_DAEMON}_rpc')
 
-        session_414 = rpc_call(9091, 'session-get')
-        version_414 = session_414.get('version', '')
-        assert version_414.startswith('4.1.4'), f'Expected 4.1.4 daemon, got: {version_414!r}'
+        session_prev = rpc_call(9091, 'session-get')
+        version_prev = session_prev.get('version', '')
+        assert version_prev.startswith(SC_PREVIOUS_DAEMON), (
+            f'Expected {SC_PREVIOUS_DAEMON} daemon, got: {version_prev!r}'
+        )
 
         expected_hashes: set[str] = set()
         for idx in (1, 2, 3):
@@ -601,45 +619,47 @@ exec sudo -u sc-transmission env -i \\
         result['torrents'] = sorted(expected_hashes)
         finish_step(
             {
-                'daemonVersion': version_414,
-                'rpcVersion': session_414.get('rpc-version'),
+                'daemonVersion': version_prev,
+                'rpcVersion': session_prev.get('rpc-version'),
                 'torrentCount': len(seeded_hashes),
                 'hashes': sorted(seeded_hashes),
             }
         )
 
         # ------------------------------------------------------------------
-        # Step c: Baseline 2.1.7 installer on 4.1.4-32
+        # Step c: Baseline installer on previous SynoCommunity package
         # ------------------------------------------------------------------
-        begin_step('c', 'install_baseline_217_on_414')
+        begin_step('c', f'install_baseline_{baseline_version}_on_{SC_PREVIOUS_DAEMON}')
 
         run_installer(str(baseline_path), '--mode', 'package', '--check', expect_success=True)
         run_installer(str(baseline_path), '--mode', 'package', '--yes', expect_success=True)
 
-        pid_after_217 = daemon_pid()
-        result['pids']['afterBaseline217'] = pid_after_217
+        pid_after_baseline = daemon_pid()
+        result['pids']['afterBaseline'] = pid_after_baseline
 
-        settings_217 = read_settings()
-        assert settings_217['rpc-port'] == 9093, f"Expected rpc-port 9093, got {settings_217['rpc-port']}"
+        settings_baseline = read_settings()
+        assert settings_baseline['rpc-port'] == 9093, f"Expected rpc-port 9093, got {settings_baseline['rpc-port']}"
         assert XDG_LINK.is_symlink() and os.readlink(XDG_LINK) == str(PREFIX_DIR / 'current'), (
             f'Unexpected XDG link target: {os.readlink(XDG_LINK) if XDG_LINK.is_symlink() else None}'
         )
-        assert os.readlink(PREFIX_DIR / 'current') == 'releases/2.1.7/web', (
+        assert os.readlink(PREFIX_DIR / 'current') == f'releases/{baseline_version}/web', (
             f"Unexpected current link: {os.readlink(PREFIX_DIR / 'current')}"
         )
-        xdg_lines_217 = XDG_REG.read_text(encoding='utf-8').splitlines()
-        assert len(xdg_lines_217) >= 4, f'Unexpected .synocommunity-xdg: {xdg_lines_217!r}'
-        assert xdg_lines_217[0] == 'twui-synocommunity-xdg-v1'
-        assert xdg_lines_217[1] == str(XDG_LINK)
-        assert xdg_lines_217[2] == str(PREFIX_DIR / 'current')
-        assert xdg_lines_217[3] == '4.1.4-32', f'Expected line 4 = 4.1.4-32, got {xdg_lines_217[3]!r}'
+        xdg_lines_baseline = XDG_REG.read_text(encoding='utf-8').splitlines()
+        assert len(xdg_lines_baseline) >= 4, f'Unexpected .synocommunity-xdg: {xdg_lines_baseline!r}'
+        assert xdg_lines_baseline[0] == 'twui-synocommunity-xdg-v1'
+        assert xdg_lines_baseline[1] == str(XDG_LINK)
+        assert xdg_lines_baseline[2] == str(PREFIX_DIR / 'current')
+        assert xdg_lines_baseline[3] == SC_PREVIOUS, (
+            f'Expected line 4 = {SC_PREVIOUS}, got {xdg_lines_baseline[3]!r}'
+        )
 
         assert LOGIN_WEB.is_symlink(), f'Expected {LOGIN_WEB} to be a symlink'
-        login_web_217 = os.readlink(LOGIN_WEB)
+        login_web_baseline = os.readlink(LOGIN_WEB)
 
         web_status, _, web_body = http_request('http://127.0.0.1:9091/transmission/web/')
         assert web_status == 200, f'Expected HTTP 200 on 9091 web, got {web_status}'
-        assert web_body == baseline_index_bytes, '9091 index.html does not match 2.1.7 archive'
+        assert web_body == baseline_index_bytes, f'9091 index.html does not match {baseline_version} archive'
 
         unauth_status, _, _ = http_request(
             'http://127.0.0.1:9091/transmission/rpc',
@@ -649,143 +669,157 @@ exec sudo -u sc-transmission env -i \\
         )
         assert unauth_status == 401, f'Expected HTTP 401 for unauthenticated 9091 RPC, got {unauth_status}'
 
-        session_9091_217 = rpc_call(9091, 'session-get')
-        assert session_9091_217.get('version', '').startswith('4.1.4')
+        session_9091_baseline = rpc_call(9091, 'session-get')
+        assert session_9091_baseline.get('version', '').startswith(SC_PREVIOUS_DAEMON)
         assert get_torrent_hashes(9091) == expected_hashes
 
         finish_step(
             {
-                'pid': pid_after_217,
-                'rpcPort': settings_217['rpc-port'],
+                'pid': pid_after_baseline,
+                'rpcPort': settings_baseline['rpc-port'],
                 'xdgLinkTarget': os.readlink(XDG_LINK),
                 'currentTarget': os.readlink(PREFIX_DIR / 'current'),
-                'xdgRegistrationLines': xdg_lines_217,
-                'loginWebTarget': login_web_217,
+                'xdgRegistrationLines': xdg_lines_baseline,
+                'loginWebTarget': login_web_baseline,
                 'web9091IndexSha256': sha256_bytes(web_body),
                 'unauthRpc9091Status': unauth_status,
             }
         )
 
         # ------------------------------------------------------------------
-        # Step d: Simulate SynoCommunity package upgrade 4.1.4-32 -> 4.1.5-33
+        # Step d: Simulate SynoCommunity package upgrade previous -> current
         # ------------------------------------------------------------------
-        begin_step('d', 'upgrade_package_414_to_415')
+        begin_step('d', f'upgrade_package_{SC_PREVIOUS_DAEMON}_to_{SC_CURRENT_DAEMON}')
 
         pre_upgrade_pid = daemon_pid()
-        set_info_version('4.1.5-33')
+        set_info_version(SC_CURRENT)
         subprocess.run(['synopkg', 'stop', 'transmission'], check=True)
         APPSTORE_LINK.unlink()
-        APPSTORE_LINK.symlink_to(APPSTORE_415)
+        APPSTORE_LINK.symlink_to(APPSTORE_CURR)
         subprocess.run(['synopkg', 'start', 'transmission'], check=True)
-        pid_415 = wait_daemon_ready(9093, previous_pid=pre_upgrade_pid)
-        result['pids']['afterUpgrade415'] = pid_415
+        pid_curr = wait_daemon_ready(9093, previous_pid=pre_upgrade_pid)
+        result['pids']['afterUpgradeCurrent'] = pid_curr
 
-        exe_415 = proc_exe(pid_415)
-        assert exe_415 == '/opt/appstore-4.1.5/bin/transmission-daemon', f'Unexpected 4.1.5 exe: {exe_415}'
-        env_keys_415 = proc_env_keys(pid_415)
+        exe_curr = proc_exe(pid_curr)
+        expected_curr_exe = f'/opt/appstore-{SC_CURRENT_DAEMON}/bin/transmission-daemon'
+        assert exe_curr == expected_curr_exe, (
+            f'Unexpected {SC_CURRENT_DAEMON} exe: {exe_curr} (expected {expected_curr_exe})'
+        )
+        env_keys_curr = proc_env_keys(pid_curr)
         for forbidden in FORBIDDEN_ENV_KEYS:
-            assert forbidden not in env_keys_415, f'Forbidden env var {forbidden} after 4.1.5 start'
+            assert forbidden not in env_keys_curr, (
+                f'Forbidden env var {forbidden} after {SC_CURRENT_DAEMON} start'
+            )
 
-        session_9091_415 = rpc_call(9091, 'session-get')
-        session_9093_415 = rpc_call(9093, 'session-get')
-        for label, sess in (('9091', session_9091_415), ('9093', session_9093_415)):
-            assert sess.get('version', '').startswith('4.1.5'), f'{label} expected 4.1.5, got {sess.get("version")!r}'
+        session_9091_curr = rpc_call(9091, 'session-get')
+        session_9093_curr = rpc_call(9093, 'session-get')
+        for label, sess in (('9091', session_9091_curr), ('9093', session_9093_curr)):
+            assert sess.get('version', '').startswith(SC_CURRENT_DAEMON), (
+                f'{label} expected {SC_CURRENT_DAEMON}, got {sess.get("version")!r}'
+            )
             assert sess.get('rpc-version') == 19, f'{label} expected rpc-version 19, got {sess.get("rpc-version")!r}'
 
         assert get_torrent_hashes(9091) == expected_hashes
         assert get_torrent_hashes(9093) == expected_hashes
 
-        settings_415 = read_settings()
-        assert settings_415['rpc-port'] == 9093
+        settings_curr = read_settings()
+        assert settings_curr['rpc-port'] == 9093
         assert os.readlink(XDG_LINK) == str(PREFIX_DIR / 'current')
-        assert os.readlink(LOGIN_WEB) == login_web_217
+        assert os.readlink(LOGIN_WEB) == login_web_baseline
 
-        web_status_415, _, web_body_415 = http_request('http://127.0.0.1:9091/transmission/web/')
-        assert web_status_415 == 200
-        assert web_body_415 == baseline_index_bytes, '9091 page should still serve 2.1.7 after package upgrade'
+        web_status_curr, _, web_body_curr = http_request('http://127.0.0.1:9091/transmission/web/')
+        assert web_status_curr == 200
+        assert web_body_curr == baseline_index_bytes, (
+            f'9091 page should still serve {baseline_version} after package upgrade'
+        )
 
         finish_step(
             {
-                'pid': pid_415,
-                'exe': exe_415,
-                'versionVia9091': session_9091_415['version'],
-                'versionVia9093': session_9093_415['version'],
-                'rpcVersion': session_9091_415['rpc-version'],
+                'pid': pid_curr,
+                'exe': exe_curr,
+                'versionVia9091': session_9091_curr['version'],
+                'versionVia9093': session_9093_curr['version'],
+                'rpcVersion': session_9091_curr['rpc-version'],
                 'torrentsPreserved': len(expected_hashes),
-                'rpcPort': settings_415['rpc-port'],
+                'rpcPort': settings_curr['rpc-port'],
             }
         )
 
         # ------------------------------------------------------------------
-        # Step e: Reproduce 2.1.7 block on 4.1.5-33
+        # Step e: Reproduce baseline installer block on current package
         # ------------------------------------------------------------------
-        begin_step('e', 'reproduce_baseline_217_block_on_415')
+        begin_step('e', f'reproduce_baseline_{baseline_version}_block_on_{SC_CURRENT_DAEMON}')
 
         block_code, block_output = run_installer(
             str(baseline_path), '--mode', 'package', '--check', expect_success=False
         )
-        assert '4.1.4-32' in block_output, f'Expected "4.1.4-32" in baseline block output:\n{block_output}'
+        assert SC_PREVIOUS in block_output, f'Expected "{SC_PREVIOUS}" in baseline block output:\n{block_output}'
 
         finish_step(
             {
                 'exitCode': block_code,
-                'contains41432': True,
+                'containsPreviousPackageVersion': True,
+                'previousPackageVersion': SC_PREVIOUS,
             }
         )
 
         # ------------------------------------------------------------------
-        # Step f: Candidate 2.1.8 hot update on 4.1.5-33
+        # Step f: Candidate hot update on current package
         # ------------------------------------------------------------------
-        begin_step('f', 'hot_update_candidate_218_on_415')
+        begin_step('f', f'hot_update_candidate_{candidate_version}_on_{SC_CURRENT_DAEMON}')
 
-        settings_before_218 = read_settings()
-        xdg_before_218 = XDG_REG.read_text(encoding='utf-8').splitlines()
-        login_web_before_218 = os.readlink(LOGIN_WEB)
+        settings_before_candidate = read_settings()
+        xdg_before_candidate = XDG_REG.read_text(encoding='utf-8').splitlines()
+        login_web_before_candidate = os.readlink(LOGIN_WEB)
 
         run_installer(str(candidate_path), '--mode', 'package', '--check', expect_success=True)
 
-        pid_before_218 = daemon_pid()
-        epoch_before_218 = proc_start_epoch(pid_before_218)
-        actions_before_218 = SYNOPKG_ACTIONS.read_text(encoding='utf-8')
+        pid_before_candidate = daemon_pid()
+        epoch_before_candidate = proc_start_epoch(pid_before_candidate)
+        actions_before_candidate = SYNOPKG_ACTIONS.read_text(encoding='utf-8')
 
         run_installer(str(candidate_path), '--mode', 'package', '--yes', expect_success=True)
 
-        pid_after_218 = daemon_pid()
-        epoch_after_218 = proc_start_epoch(pid_after_218)
-        actions_after_218 = SYNOPKG_ACTIONS.read_text(encoding='utf-8')
-        result['pids']['afterCandidate218'] = pid_after_218
+        pid_after_candidate = daemon_pid()
+        epoch_after_candidate = proc_start_epoch(pid_after_candidate)
+        actions_after_candidate = SYNOPKG_ACTIONS.read_text(encoding='utf-8')
+        result['pids']['afterCandidate'] = pid_after_candidate
 
-        assert pid_after_218 == pid_before_218, f'Daemon restarted: {pid_before_218} -> {pid_after_218}'
-        assert epoch_after_218 == epoch_before_218, 'Daemon process start epoch changed'
-        assert actions_after_218 == actions_before_218, (
-            f'synopkg was invoked during hot update: {actions_after_218[len(actions_before_218):]!r}'
+        assert pid_after_candidate == pid_before_candidate, (
+            f'Daemon restarted: {pid_before_candidate} -> {pid_after_candidate}'
+        )
+        assert epoch_after_candidate == epoch_before_candidate, 'Daemon process start epoch changed'
+        assert actions_after_candidate == actions_before_candidate, (
+            f'synopkg was invoked during hot update: {actions_after_candidate[len(actions_before_candidate):]!r}'
         )
 
-        assert os.readlink(PREFIX_DIR / 'current') == 'releases/2.1.8/web'
-        assert os.readlink(PREFIX_DIR / 'previous') == 'releases/2.1.7/web'
+        assert os.readlink(PREFIX_DIR / 'current') == f'releases/{candidate_version}/web'
+        assert os.readlink(PREFIX_DIR / 'previous') == f'releases/{baseline_version}/web'
 
-        xdg_after_218 = XDG_REG.read_text(encoding='utf-8').splitlines()
-        assert xdg_after_218[:3] == xdg_before_218[:3], (
-            f'.synocommunity-xdg first 3 lines changed: {xdg_before_218[:3]!r} -> {xdg_after_218[:3]!r}'
+        xdg_after_candidate = XDG_REG.read_text(encoding='utf-8').splitlines()
+        assert xdg_after_candidate[:3] == xdg_before_candidate[:3], (
+            f'.synocommunity-xdg first 3 lines changed: {xdg_before_candidate[:3]!r} -> {xdg_after_candidate[:3]!r}'
         )
 
-        web_status_218, _, web_body_218 = http_request('http://127.0.0.1:9091/transmission/web/')
-        assert web_status_218 == 200
-        assert web_body_218 == candidate_index_bytes, '9091 index.html does not match 2.1.8 archive'
+        web_status_candidate, _, web_body_candidate = http_request('http://127.0.0.1:9091/transmission/web/')
+        assert web_status_candidate == 200
+        assert web_body_candidate == candidate_index_bytes, (
+            f'9091 index.html does not match {candidate_version} archive'
+        )
         verified_asset_count = verify_all_web_assets(9091, candidate_archive['web'])
 
-        login_web_after_218 = os.readlink(LOGIN_WEB)
-        assert LOGIN_WEB.is_symlink() and login_web_after_218 != login_web_before_218, (
-            f'Login web symlink did not switch: still {login_web_after_218}'
+        login_web_after_candidate = os.readlink(LOGIN_WEB)
+        assert LOGIN_WEB.is_symlink() and login_web_after_candidate != login_web_before_candidate, (
+            f'Login web symlink did not switch: still {login_web_after_candidate}'
         )
         assert (LOGIN_WEB / 'index.html').read_bytes() == candidate_index_bytes
 
-        session_218 = rpc_call(9091, 'session-get')
-        assert session_218.get('version', '').startswith('4.1.5')
-        assert session_218.get('rpc-version') == 19
+        session_candidate = rpc_call(9091, 'session-get')
+        assert session_candidate.get('version', '').startswith(SC_CURRENT_DAEMON)
+        assert session_candidate.get('rpc-version') == 19
         assert get_torrent_hashes(9091) == expected_hashes
 
-        settings_after_218 = read_settings()
+        settings_after_candidate = read_settings()
         for key in (
             'rpc-port',
             'rpc-authentication-required',
@@ -801,35 +835,35 @@ exec sudo -u sc-transmission env -i \\
             'lpd-enabled',
             'port-forwarding-enabled',
         ):
-            assert settings_after_218.get(key) == settings_before_218.get(key), (
-                f'Setting {key} changed during 2.1.8 upgrade'
+            assert settings_after_candidate.get(key) == settings_before_candidate.get(key), (
+                f'Setting {key} changed during {candidate_version} upgrade'
             )
-        assert settings_after_218['rpc-port'] == 9093
-        assert settings_after_218['rpc-authentication-required'] is True
-        assert settings_after_218['rpc-bind-address'] == '0.0.0.0'
-        assert settings_after_218['rpc-host-whitelist-enabled'] is True
-        assert settings_after_218['rpc-whitelist-enabled'] is False
+        assert settings_after_candidate['rpc-port'] == 9093
+        assert settings_after_candidate['rpc-authentication-required'] is True
+        assert settings_after_candidate['rpc-bind-address'] == '0.0.0.0'
+        assert settings_after_candidate['rpc-host-whitelist-enabled'] is True
+        assert settings_after_candidate['rpc-whitelist-enabled'] is False
 
         finish_step(
             {
-                'pid': pid_after_218,
+                'pid': pid_after_candidate,
                 'hotUpdateNoRestart': True,
                 'currentTarget': os.readlink(PREFIX_DIR / 'current'),
                 'previousTarget': os.readlink(PREFIX_DIR / 'previous'),
-                'xdgRegistrationLines': xdg_after_218,
-                'loginWebTarget': login_web_after_218,
+                'xdgRegistrationLines': xdg_after_candidate,
+                'loginWebTarget': login_web_after_candidate,
                 'verifiedWebAssetCount': verified_asset_count,
-                'web9091IndexSha256': sha256_bytes(web_body_218),
-                'daemonVersion': session_218['version'],
-                'rpcVersion': session_218['rpc-version'],
+                'web9091IndexSha256': sha256_bytes(web_body_candidate),
+                'daemonVersion': session_candidate['version'],
+                'rpcVersion': session_candidate['rpc-version'],
                 'torrentsPreserved': len(expected_hashes),
             }
         )
 
         # ------------------------------------------------------------------
-        # Step g: Rollback to 2.1.7 via --restore, then re-upgrade to 2.1.8
+        # Step g: Rollback to baseline via --restore, then re-upgrade to candidate
         # ------------------------------------------------------------------
-        begin_step('g', 'rollback_to_217_and_reupgrade_218')
+        begin_step('g', f'rollback_to_{baseline_version}_and_reupgrade_{candidate_version}')
 
         latest_backup = BACKUPS_DIR / (BACKUPS_DIR / 'latest').read_text(encoding='utf-8').strip()
         assert latest_backup.is_dir(), f'Latest backup directory missing: {latest_backup}'
@@ -838,33 +872,37 @@ exec sudo -u sc-transmission env -i \\
         run_installer(str(candidate_path), '--restore', str(latest_backup), '--yes', expect_success=True)
 
         pid_after_restore = daemon_pid()
-        result['pids']['afterRestore217'] = pid_after_restore
-        assert pid_after_restore == pid_before_218, 'Daemon restarted during --restore'
-        assert proc_start_epoch(pid_after_restore) == epoch_before_218
+        result['pids']['afterRestoreBaseline'] = pid_after_restore
+        assert pid_after_restore == pid_before_candidate, 'Daemon restarted during --restore'
+        assert proc_start_epoch(pid_after_restore) == epoch_before_candidate
         assert SYNOPKG_ACTIONS.read_text(encoding='utf-8') == actions_before_restore
-        assert os.readlink(PREFIX_DIR / 'current') == 'releases/2.1.7/web'
+        assert os.readlink(PREFIX_DIR / 'current') == f'releases/{baseline_version}/web'
 
         web_status_restored, _, web_body_restored = http_request('http://127.0.0.1:9091/transmission/web/')
         assert web_status_restored == 200
-        assert web_body_restored == baseline_index_bytes, '9091 page did not restore to 2.1.7'
+        assert web_body_restored == baseline_index_bytes, f'9091 page did not restore to {baseline_version}'
         assert get_torrent_hashes(9091) == expected_hashes
 
         run_installer(str(candidate_path), '--mode', 'package', '--yes', expect_success=True)
 
         pid_after_reupgrade = daemon_pid()
-        result['pids']['afterReupgrade218'] = pid_after_reupgrade
-        assert pid_after_reupgrade == pid_before_218, 'Daemon restarted during 2.1.8 re-upgrade'
-        assert proc_start_epoch(pid_after_reupgrade) == epoch_before_218
+        result['pids']['afterReupgradeCandidate'] = pid_after_reupgrade
+        assert pid_after_reupgrade == pid_before_candidate, (
+            f'Daemon restarted during {candidate_version} re-upgrade'
+        )
+        assert proc_start_epoch(pid_after_reupgrade) == epoch_before_candidate
         assert SYNOPKG_ACTIONS.read_text(encoding='utf-8') == actions_before_restore
-        assert os.readlink(PREFIX_DIR / 'current') == 'releases/2.1.8/web'
-        assert os.readlink(PREFIX_DIR / 'previous') == 'releases/2.1.7/web'
+        assert os.readlink(PREFIX_DIR / 'current') == f'releases/{candidate_version}/web'
+        assert os.readlink(PREFIX_DIR / 'previous') == f'releases/{baseline_version}/web'
 
         web_status_reupgraded, _, web_body_reupgraded = http_request(
             'http://127.0.0.1:9091/transmission/web/'
         )
         assert web_status_reupgraded == 200
-        assert web_body_reupgraded == candidate_index_bytes, '9091 page did not return to 2.1.8'
-        assert rpc_call(9091, 'session-get').get('version', '').startswith('4.1.5')
+        assert web_body_reupgraded == candidate_index_bytes, (
+            f'9091 page did not return to {candidate_version}'
+        )
+        assert rpc_call(9091, 'session-get').get('version', '').startswith(SC_CURRENT_DAEMON)
         assert get_torrent_hashes(9091) == expected_hashes
 
         finish_step(

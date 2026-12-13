@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { transformWithEsbuild } from 'vite';
 import { fixture } from '../tests/fixtures/torrent.mjs';
+import { selectDaemons } from './lib/matrix.mjs';
 const { code } = await transformWithEsbuild(
   await readFile('src/services/rpc.ts', 'utf8'),
   'rpc.ts',
@@ -11,7 +12,7 @@ await mkdir('.lab', { recursive: true });
 await writeFile('.lab/controls-rpc.mjs', code);
 const { RpcClient } = await import('../.lab/controls-rpc.mjs'),
   results = [];
-for (const port of [19091, 19092, 19093, 19095, 19087]) {
+for (const { port } of selectDaemons()) {
   const client = new RpcClient(`http://127.0.0.1:${port}/transmission/rpc`),
     hashes = [];
   const read = async (hash) =>

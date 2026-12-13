@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { build, transformWithEsbuild } from 'vite';
 import { bencode } from '../tests/fixtures/torrent.mjs';
+import { selectDaemons } from './lib/matrix.mjs';
 await mkdir('.lab', { recursive: true });
 await build({
   configFile: false,
@@ -24,13 +25,7 @@ const { code } = await transformWithEsbuild(
 await writeFile('.lab/match-rpc.mjs', code);
 const { RpcClient } = await import('../.lab/match-rpc.mjs'),
   results = [];
-for (const [port, service] of [
-  [19091, 'tr3'],
-  [19092, 'tr4-base'],
-  [19093, 'tr4'],
-  [19095, 'tr4-current'],
-  [19087, 'tr415'],
-]) {
+for (const { port, service } of selectDaemons()) {
   const client = new RpcClient(`http://127.0.0.1:${port}/transmission/rpc`),
     root = `/data/twui-match-${Date.now()}-${port}`,
     hashes = [];

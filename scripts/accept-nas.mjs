@@ -1,0 +1,717 @@
+#!/usr/bin/env node
+import { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import { fixture } from '../tests/fixtures/torrent.mjs';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DEFAULT_PLAYWRIGHT_IMAGE =
+  'mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579';
+
+const USAGE = `NAS 实机验收入口
+用法：npm run accept:nas -- --url <http://host:port> [--expect <UI版本>]
+
+参数：
+  --url <http://host:port>   必填，目标地址（页面入口 <url>/transmission/web/，RPC <url>/transmission/rpc）
+  --expect <UI版本>          期望的 Web UI 版本（默认取 package.json version）
+  --help, -h                 显示帮助
+
+说明：
+  运行前若未设置凭据环境变量，将在终端交互提示输入用户名（回显）与密码（不回显）。
+  凭据仅存于内存并通过环境变量传入容器，不写入命令行参数、文件、日志或报告。
+`;
+
+function parseArgs(argv) {
+  let url = null;
+  let expectVersion = null;
+  let help = false;
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--help' || arg === '-h') {
+      help = true;
+      continue;
+    }
+    if (arg === '--url') {
+      const value = argv[++i];
+      if (!value || value.startsWith('--')) {
+        throw new Error('--url 需要指定目标地址');
+      }
+      url = value;
+      continue;
+    }
+    if (arg.startsWith('--url=')) {
+      const value = arg.slice('--url='.length);
+      if (!value) throw new Error('--url 需要指定目标地址');
+      url = value;
+      continue;
+    }
+    if (arg === '--expect') {
+      const value = argv[++i];
+      if (!value || value.startsWith('--')) {
+        throw new Error('--expect 需要指定版本号');
+      }
+      expectVersion = value;
+      continue;
+    }
+    if (arg.startsWith('--expect=')) {
+      const value = arg.slice('--expect='.length);
+      if (!value) throw new Error('--expect 需要指定版本号');
+      expectVersion = value;
+      continue;
+    }
+    throw new Error(`未知参数：${arg}`);
+  }
+
+  return { url, expectVersion, help };
+}
+
+function normalizeTargetUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error('--url 格式无效，应为 http://host:port 或 https://host:port');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('--url 仅支持 http:// 或 https:// 协议');
+  }
+  return {
+    normalized: parsed.origin,
+    parsed,
+  };
+}
+
+function readPlaywrightImage() {
+  const runnerPath = path.join(REPO_ROOT, 'scripts', 'test-browsers-docker.sh');
+  if (existsSync(runnerPath)) {
+    const content = readFileSync(runnerPath, 'utf8');
+    const match = /^image=(.+)$/m.exec(content);
+    if (match?.[1]) {
+      return match[1].trim();
+    }
+  }
+  return DEFAULT_PLAYWRIGHT_IMAGE;
+}
+
+function promptUsername() {
+  return new Promise((resolve, reject) => {
+    if (!process.stdin.isTTY) {
+      reject(new Error('当前非交互终端，无法交互输入用户名'));
+      return;
+    }
+    const rl = readline.createInterface({
+      input: process.stdin,
+      output: process.stdout,
+    });
+    const onSigint = () => {
+      rl.close();
+      process.stdout.write('\n');
+      process.exit(130);
+    };
+    rl.once('SIGINT', onSigint);
+    rl.question('Transmission 用户名: ', (answer) => {
+      rl.removeListener('SIGINT', onSigint);
+      rl.close();
+      resolve(answer.trim());
+    });
+  });
+}
+
+function promptPassword() {
+  return new Promise((resolve, reject) => {
+    if (!process.stdin.isTTY) {
+      reject(new Error('当前非交互终端，无法交互输入密码'));
+      return;
+    }
+    const stdin = process.stdin;
+    process.stdout.write('Transmission 密码: ');
+
+    const wasRaw = Boolean(stdin.isRaw);
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding('utf8');
+
+    const chars = [];
+    const cleanup = () => {
+      stdin.removeListener('data', onData);
+      stdin.setRawMode(wasRaw);
+      stdin.pause();
+    };
+
+    const onData = (chunk) => {
+      for (const ch of String(chunk)) {
+        if (ch === '\u0003') {
+          // Ctrl-C
+          cleanup();
+          process.stdout.write('\n');
+          process.exit(130);
+        }
+        if (ch === '\r' || ch === '\n') {
+          cleanup();
+          process.stdout.write('\n');
+          resolve(chars.join(''));
+          return;
+        }
+        if (ch === '\u007f' || ch === '\b') {
+          // Backspace / Delete
+          chars.pop();
+          continue;
+        }
+        if (ch === '\u0004') {
+          // Ctrl-D
+          cleanup();
+          process.stdout.write('\n');
+          if (chars.length === 0) {
+            process.exit(130);
+          }
+          resolve(chars.join(''));
+          return;
+        }
+        if (ch.charCodeAt(0) < 32) {
+          continue;
+        }
+        chars.push(ch);
+      }
+    };
+
+    stdin.on('data', onData);
+  });
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function sanitizeOutput(raw, sensitiveLiterals) {
+  let text = String(raw ?? '');
+  const sorted = [...new Set(sensitiveLiterals.filter((s) => s && s.length > 0))].sort(
+    (a, b) => b.length - a.length,
+  );
+  for (const literal of sorted) {
+    text = text.replace(new RegExp(escapeRegExp(literal), 'gi'), '[REDACTED]');
+  }
+  text = text
+    .replace(/https?:\/\/[^\s'"]+/gi, '[URL_REDACTED]')
+    .replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g, '[HOST_REDACTED]')
+    .replace(/(Authorization:\s*Basic\s+)[A-Za-z0-9+/=]+/gi, '$1[REDACTED]');
+  return text;
+}
+
+function buildManualRemovalHint(name, hash) {
+  return `请立即在 Transmission 界面或命令行中删除临时测试任务并勾选删除本地数据：任务名 ${name}，哈希 ${hash}`;
+}
+
+function createHostSafetyRpc({ rpcUrl, user, password, allowedTempHash }) {
+  const authHeader = `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`;
+  let sessionId = '';
+
+  async function call(method, args = {}) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const res = await fetch(rpcUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: authHeader,
+          ...(sessionId ? { 'X-Transmission-Session-Id': sessionId } : {}),
+        },
+        body: JSON.stringify({ method, arguments: args }),
+        signal: globalThis.AbortSignal?.timeout?.(10_000),
+      });
+      if (res.status === 409) {
+        const nextSid = res.headers.get('x-transmission-session-id');
+        if (!nextSid) {
+          throw new Error('RPC 409 响应缺少 X-Transmission-Session-Id');
+        }
+        sessionId = nextSid;
+        continue;
+      }
+      if (!res.ok) {
+        throw new Error(`RPC HTTP ${res.status} (${method})`);
+      }
+      const data = await res.json();
+      if (data.result !== 'success') {
+        throw new Error(`RPC 业务错误 (${method}): ${data.result}`);
+      }
+      return data.arguments ?? {};
+    }
+    throw new Error(`RPC 会话协商失败 (${method})`);
+  }
+
+  return {
+    torrentGetByHash: (hash) =>
+      call('torrent-get', {
+        ids: [hash],
+        fields: ['id', 'hashString', 'name'],
+      }),
+    removeTempOnly: async (hash) => {
+      if (hash.toLowerCase() !== allowedTempHash.toLowerCase()) {
+        throw new Error('宿主安全网拒绝删除非临时测试任务');
+      }
+      await call('torrent-remove', {
+        ids: [hash],
+        'delete-local-data': true,
+      });
+    },
+  };
+}
+
+function stopDockerContainer(containerName) {
+  return new Promise((resolve) => {
+    const stopper = spawn('docker', ['stop', '-t', '5', containerName], {
+      cwd: REPO_ROOT,
+      stdio: 'ignore',
+    });
+    stopper.on('error', () => resolve());
+    stopper.on('close', () => resolve());
+  });
+}
+
+function runDockerAcceptance({ image, childEnv, containerName }) {
+  return new Promise((resolve) => {
+    const uid = typeof process.getuid === 'function' ? process.getuid() : 1000;
+    const gid = typeof process.getgid === 'function' ? process.getgid() : 1000;
+
+    const dockerArgs = ['run', '--rm', '--name', containerName];
+    if (childEnv.TWUI_TEST_CPUSET) {
+      dockerArgs.push('--cpuset-cpus', childEnv.TWUI_TEST_CPUSET);
+    }
+    dockerArgs.push(
+      '--network',
+      'host',
+      '--ipc',
+      'host',
+      '--user',
+      `${uid}:${gid}`,
+      '-e',
+      'TWUI_ACCEPT_URL',
+      '-e',
+      'TWUI_ACCEPT_EXPECT',
+      '-e',
+      'TWUI_ACCEPT_OUT',
+      '-e',
+      'TWUI_ACCEPT_TEMP_NAME',
+      '-e',
+      'TWUI_NAS_USER',
+      '-e',
+      'TWUI_NAS_PASSWORD',
+    );
+    if (childEnv.TWUI_ACCEPT_SELFTEST_INJECT) {
+      dockerArgs.push('-e', 'TWUI_ACCEPT_SELFTEST_INJECT');
+    }
+    if (childEnv.TWUI_ACCEPT_SELFTEST_TIMEOUT_MS) {
+      dockerArgs.push('-e', 'TWUI_ACCEPT_SELFTEST_TIMEOUT_MS');
+    }
+    dockerArgs.push(
+      '-e',
+      'npm_config_cache=/tmp/twui-npm-cache',
+      '-v',
+      `${REPO_ROOT}:${REPO_ROOT}:z`,
+      '-w',
+      REPO_ROOT,
+      image,
+      'npx',
+      'playwright',
+      'test',
+      '--config=playwright.accept.config.ts',
+      '--project=chromium',
+    );
+
+    const child = spawn('docker', dockerArgs, {
+      cwd: REPO_ROOT,
+      env: childEnv,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString('utf8');
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString('utf8');
+    });
+    child.on('error', (error) => {
+      resolve({ status: 1, signal: null, stdout, stderr: `${stderr}\n${error.message}`.trim() });
+    });
+    child.on('close', (code, signal) => {
+      resolve({ status: code ?? 1, signal, stdout, stderr });
+    });
+  });
+}
+
+async function runHostCleanupSafetyNet({ hostRpc, tempName, tempHash, sensitiveLiterals }) {
+  try {
+    const before = await hostRpc.torrentGetByHash(tempHash);
+    const foundLeftover = Array.isArray(before.torrents) && before.torrents.length > 0;
+    if (!foundLeftover) {
+      return {
+        checked: true,
+        foundLeftover: false,
+        removed: true,
+        error: null,
+      };
+    }
+
+    await hostRpc.removeTempOnly(tempHash);
+    const after = await hostRpc.torrentGetByHash(tempHash);
+    const stillExists = Array.isArray(after.torrents) && after.torrents.length > 0;
+    if (!stillExists) {
+      return {
+        checked: true,
+        foundLeftover: true,
+        removed: true,
+        error: null,
+      };
+    }
+    return {
+      checked: true,
+      foundLeftover: true,
+      removed: false,
+      error: buildManualRemovalHint(tempName, tempHash),
+    };
+  } catch (error) {
+    return {
+      checked: false,
+      foundLeftover: false,
+      removed: false,
+      error: sanitizeOutput(
+        error instanceof Error ? error.message : String(error),
+        sensitiveLiterals,
+      ),
+    };
+  }
+}
+
+function printSummary(report, reportRelPath) {
+  const passedCount = Array.isArray(report.checks)
+    ? report.checks.filter((c) => c.passed).length
+    : 0;
+  const totalCount = Array.isArray(report.checks) ? report.checks.length : 0;
+
+  console.log(`验收结论：${report.ok ? 'PASS' : 'FAIL'}`);
+  console.log(`期望 UI 版本：${report.expectVersion}`);
+  if (report.daemon?.version) {
+    console.log(
+      `服务端版本：Transmission ${report.daemon.version} / RPC ${report.daemon.rpcVersion ?? '-'}`,
+    );
+  }
+  console.log(`检查项通过：${passedCount}/${totalCount}`);
+  if (Array.isArray(report.checks)) {
+    for (const check of report.checks) {
+      console.log(`  [${check.passed ? 'PASS' : 'FAIL'}] ${check.name}：${check.detail}`);
+    }
+  }
+  console.log(`拦截违规写请求：${report.intercepted?.length ?? 0} 条`);
+  if (Array.isArray(report.intercepted) && report.intercepted.length > 0) {
+    for (const item of report.intercepted) {
+      console.log(`  - ${item.method}：${item.reason}`);
+    }
+  }
+  console.log(`设置前后一致：${report.sessionUnchanged ? '是' : '否'}`);
+  const cleanedByNote =
+    report.cleanup?.cleanedBy === 'host'
+      ? '（由宿主安全网清理）'
+      : report.cleanup?.cleanedBy === 'spec'
+        ? '（由测试进程清理）'
+        : '';
+  console.log(`临时任务清理：${report.cleanup?.removed ? `已清理${cleanedByNote}` : '清理失败'}`);
+  if (report.cleanup && !report.cleanup.removed) {
+    console.error(`清理失败！临时任务名：${report.cleanup.name}`);
+    console.error(`临时任务哈希：${report.cleanup.hash}`);
+    if (report.cleanup.manualRemoval) {
+      console.error(`手工删除方法：${report.cleanup.manualRemoval}`);
+    }
+  }
+  console.log(`结果文件：${reportRelPath}`);
+}
+
+async function main() {
+  let options;
+  try {
+    options = parseArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(`参数错误：${error.message}\n\n${USAGE}`);
+    process.exit(1);
+  }
+
+  if (options.help) {
+    console.log(USAGE);
+    return;
+  }
+
+  if (!options.url) {
+    console.error(`参数错误：必须提供 --url <http://host:port>\n\n${USAGE}`);
+    process.exit(1);
+  }
+
+  let target;
+  try {
+    target = normalizeTargetUrl(options.url);
+  } catch (error) {
+    console.error(`参数错误：${error.message}`);
+    process.exit(1);
+  }
+
+  const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
+  const expectVersion = options.expectVersion ?? pkg.version;
+
+  let user = process.env.TWUI_NAS_USER;
+  let password = process.env.TWUI_NAS_PASSWORD;
+  try {
+    if (user === undefined) {
+      user = await promptUsername();
+    }
+    if (password === undefined) {
+      password = await promptPassword();
+    }
+  } catch (error) {
+    console.error(`凭据输入失败：${error.message}`);
+    process.exit(1);
+  }
+
+  const outDir = path.join(REPO_ROOT, 'artifacts', 'regression', expectVersion);
+  mkdirSync(outDir, { recursive: true });
+  const reportPath = path.join(outDir, 'nas-acceptance.json');
+  const reportRelPath = path.relative(REPO_ROOT, reportPath).split(path.sep).join('/');
+
+  // Remove stale acceptance report before running so a crash cannot masquerade as an old PASS.
+  rmSync(reportPath, { force: true });
+
+  const startedAt = new Date().toISOString();
+  const tempName = `twui-accept-${randomUUID()}`;
+  const tempFixture = fixture(tempName);
+  const tempHash = tempFixture.hash;
+  const containerName = `twui-accept-${randomUUID().slice(0, 12)}`;
+
+  const image = readPlaywrightImage();
+  const childEnv = {
+    ...process.env,
+    TWUI_ACCEPT_URL: target.normalized,
+    TWUI_ACCEPT_EXPECT: expectVersion,
+    TWUI_ACCEPT_OUT: outDir,
+    TWUI_ACCEPT_TEMP_NAME: tempName,
+    TWUI_NAS_USER: user,
+    TWUI_NAS_PASSWORD: password,
+  };
+
+  const sensitiveLiterals = [
+    options.url,
+    target.normalized,
+    target.parsed.host,
+    target.parsed.hostname,
+    target.parsed.port,
+    password,
+    user,
+    Buffer.from(`${user}:${password}`).toString('base64'),
+  ].filter(Boolean);
+
+  const hostRpc = createHostSafetyRpc({
+    rpcUrl: `${target.normalized}/transmission/rpc`,
+    user,
+    password,
+    allowedTempHash: tempHash,
+  });
+
+  let interruptedSignal = null;
+  let stopIssued = false;
+  const onSignal = (signal) => {
+    interruptedSignal = signal;
+    if (stopIssued) return;
+    stopIssued = true;
+    console.error(`\n收到中断信号 ${signal}，正在停止验收容器并执行宿主侧临时任务清理...`);
+    void stopDockerContainer(containerName);
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+
+  console.log(`开始执行 NAS 实机验收（目标 UI 版本 ${expectVersion}，浏览器 Chromium）...`);
+  const runResult = await runDockerAcceptance({ image, childEnv, containerName });
+
+  // Host safety net: always verify/clean temporary task by hash after container exits.
+  const hostCleanup = await runHostCleanupSafetyNet({
+    hostRpc,
+    tempName,
+    tempHash,
+    sensitiveLiterals,
+  });
+
+  process.removeListener('SIGINT', onSignal);
+  process.removeListener('SIGTERM', onSignal);
+
+  if (hostCleanup.foundLeftover && hostCleanup.removed) {
+    console.warn(
+      `[宿主安全网] 检测到临时任务残留（${tempName}），已由宿主侧执行 torrent-remove 并读回确认不存在。`,
+    );
+  } else if (hostCleanup.foundLeftover && !hostCleanup.removed) {
+    console.error(
+      `[宿主安全网] 检测到临时任务残留但删除后仍存在！任务名：${tempName}，哈希：${tempHash}`,
+    );
+  } else if (!hostCleanup.checked) {
+    console.error(`[宿主安全网] 宿主侧清理核验失败：${hostCleanup.error}`);
+  }
+
+  let report = null;
+  if (existsSync(reportPath)) {
+    try {
+      report = JSON.parse(readFileSync(reportPath, 'utf8'));
+    } catch {
+      report = null;
+    }
+  }
+
+  if (!report) {
+    const finishedAt = new Date().toISOString();
+    const reasonText = interruptedSignal
+      ? `验收被信号 ${interruptedSignal} 中断，测试进程未正常结束且未生成 nas-acceptance.json`
+      : `验收测试未正常结束（退出码 ${runResult.status}，可能触发整体测试超时或异常退出），未生成 nas-acceptance.json`;
+    const cleanupEntry = {
+      removed: hostCleanup.removed,
+      hash: tempHash,
+      name: tempName,
+      cleanedBy: 'host',
+      ...(hostCleanup.removed ? {} : { manualRemoval: buildManualRemovalHint(tempName, tempHash) }),
+    };
+    const cleanupDetail = hostCleanup.foundLeftover
+      ? hostCleanup.removed
+        ? '宿主安全网检测到临时任务残留，已执行 torrent-remove 并读回确认不存在'
+        : `宿主安全网删除临时任务后仍存在：${cleanupEntry.manualRemoval}`
+      : hostCleanup.checked
+        ? '宿主安全网通过只读 torrent-get 确认临时任务哈希不存在于目标 daemon'
+        : `宿主安全网核验失败：${hostCleanup.error}`;
+
+    report = {
+      ok: false,
+      expectVersion,
+      startedAt,
+      finishedAt,
+      aborted: true,
+      abortReason: reasonText,
+      checks: [
+        {
+          name: '验收流程执行',
+          passed: false,
+          detail: reasonText,
+        },
+        {
+          name: '宿主安全网清理确认',
+          passed: hostCleanup.removed,
+          detail: cleanupDetail,
+        },
+      ],
+      intercepted: [],
+      sessionUnchanged: false,
+      cleanup: cleanupEntry,
+      counts: { torrents: null },
+      daemon: { version: '', rpcVersion: null },
+    };
+    writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+
+    console.error(`验收执行异常：${reasonText}`);
+    const detail = sanitizeOutput(
+      `${runResult.stderr}\n${runResult.stdout}`.trim(),
+      sensitiveLiterals,
+    );
+    if (detail) {
+      console.error(detail.split('\n').slice(-20).join('\n'));
+    }
+  } else {
+    let reportDirty = false;
+    if (hostCleanup.foundLeftover) {
+      report.ok = false;
+      report.cleanup = {
+        removed: hostCleanup.removed,
+        hash: tempHash,
+        name: tempName,
+        cleanedBy: 'host',
+        ...(hostCleanup.removed
+          ? {}
+          : { manualRemoval: buildManualRemovalHint(tempName, tempHash) }),
+      };
+      if (!Array.isArray(report.checks)) report.checks = [];
+      report.checks.push({
+        name: '宿主安全网清理确认',
+        passed: hostCleanup.removed,
+        detail: hostCleanup.removed
+          ? '宿主安全网检测到临时任务残留，已执行 torrent-remove 并读回确认不存在'
+          : `宿主安全网删除临时任务后仍存在：${report.cleanup.manualRemoval}`,
+      });
+      reportDirty = true;
+    } else if (hostCleanup.checked) {
+      if (!report.cleanup || report.cleanup.removed !== true) {
+        report.cleanup = {
+          removed: true,
+          hash: tempHash,
+          name: tempName,
+          cleanedBy: 'host',
+        };
+        reportDirty = true;
+      } else if (!report.cleanup.cleanedBy) {
+        report.cleanup.cleanedBy = 'spec';
+        reportDirty = true;
+      }
+    } else if (!report.cleanup?.removed) {
+      report.ok = false;
+      report.cleanup = {
+        removed: false,
+        hash: tempHash,
+        name: tempName,
+        cleanedBy: 'host',
+        manualRemoval: buildManualRemovalHint(tempName, tempHash),
+      };
+      reportDirty = true;
+    }
+    if (reportDirty) {
+      writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+    }
+  }
+
+  printSummary(report, reportRelPath);
+
+  // Automatically update regression report if results.json exists for this version.
+  const resultsPath = path.join(outDir, 'results.json');
+  if (existsSync(resultsPath)) {
+    const reportEnv = { ...process.env };
+    delete reportEnv.TWUI_NAS_USER;
+    delete reportEnv.TWUI_NAS_PASSWORD;
+    delete reportEnv.TWUI_ACCEPT_URL;
+    const regReport = spawnSync(
+      process.execPath,
+      [path.join(REPO_ROOT, 'scripts', 'regress-report.mjs'), '--version', expectVersion],
+      {
+        cwd: REPO_ROOT,
+        env: reportEnv,
+        encoding: 'utf8',
+      },
+    );
+    if (regReport.stdout) {
+      process.stdout.write(sanitizeOutput(regReport.stdout, sensitiveLiterals));
+    }
+    if (regReport.stderr) {
+      process.stderr.write(sanitizeOutput(regReport.stderr, sensitiveLiterals));
+    }
+    if (regReport.status !== 0) {
+      console.error('更新回归报告失败');
+    }
+  } else {
+    console.log(
+      `提示：未找到 artifacts/regression/${expectVersion}/results.json，跳过回归报告更新。`,
+    );
+  }
+
+  if (interruptedSignal === 'SIGINT') {
+    process.exit(130);
+  }
+  if (interruptedSignal === 'SIGTERM') {
+    process.exit(143);
+  }
+  process.exit(report.ok === true && runResult.status === 0 ? 0 : 1);
+}
+
+main().catch((error) => {
+  console.error(`执行失败：${error instanceof Error ? error.message : String(error)}`);
+  process.exit(1);
+});
