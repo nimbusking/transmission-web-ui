@@ -11,7 +11,7 @@ await mkdir('.lab', { recursive: true });
 await writeFile('.lab/controls-rpc.mjs', code);
 const { RpcClient } = await import('../.lab/controls-rpc.mjs'),
   results = [];
-for (const port of [19091, 19092, 19093, 19095]) {
+for (const port of [19091, 19092, 19093, 19095, 19087]) {
   const client = new RpcClient(`http://127.0.0.1:${port}/transmission/rpc`),
     hashes = [];
   const read = async (hash) =>

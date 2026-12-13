@@ -52,7 +52,7 @@ fi
 [ ! -e "$conf" ] && [ ! -L "$conf" ] || fail '已有同名 nginx 配置，不覆盖。'
 grep -Fq 'include conf.d/http.*.conf;' /etc/nginx/nginx.conf || fail '此 DSM nginx 没有已验证的配置入口。'
 [ "$(port)" = 9091 ] || fail '此修复针对当前 RPC 端口为 9091 的套件。'
-grep -q '^version="4.1.4-32"' /var/packages/transmission/INFO || fail '套件版本不匹配。'
+grep -Eq '^version="(4\.1\.4-32|4\.1\.5-33)"$' /var/packages/transmission/INFO || fail '套件版本不匹配。'
 grep -q '^maintainer="SynoCommunity"' /var/packages/transmission/INFO || fail '套件来源不匹配。'
 [ "$(http_code http://127.0.0.1:9091/transmission/web/)" = 401 ] || fail '原入口未返回预期的认证响应。'
 if netstat -lnt | awk '$4 ~ /:9093$/ {found=1} END {exit !found}'; then fail '9093 已被占用。'; fi

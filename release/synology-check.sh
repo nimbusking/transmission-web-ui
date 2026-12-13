@@ -29,7 +29,7 @@ else
 fi
 if [ -f /etc.defaults/VERSION ]; then printf '%s\n' 'DSM version metadata detected (record it with the validation report).'; else printf '%s\n' 'DSM metadata absent: this is a generic Linux preflight, not DSM certification.'; fi
 if [ "$mode" = package ]; then
-  printf '%s\n' 'Package mode: use the integration verified for the exact version. SynoCommunity 4.1.4-32 can use synocommunity.sh after real-process inspection; other packages need a supported persistent mechanism.'
+  printf '%s\n' 'Package mode: use the integration verified for the exact version. SynoCommunity 4.1.4-32 / 4.1.5-33 can use synocommunity.sh after real-process inspection; other packages need a supported persistent mechanism.'
   printf '%s\n' 'Do not replace vendor startup scripts. This read probe alone does not certify package integration or DSM lifecycle behavior.'
 else
   printf '%s\n' 'Container mode: mount the managed parent directory read-only, set the in-container TRANSMISSION_WEB_HOME, then recreate and verify HTTP/RPC.'

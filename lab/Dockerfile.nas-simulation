@@ -1,0 +1,11 @@
+FROM twui-lab/transmission:4.1.4 AS tr414
+FROM twui-lab/transmission:4.1.5 AS tr415
+FROM twui-lab/login-installer-test:local
+
+COPY --from=tr414 /usr/local /opt/appstore-4.1.4
+COPY --from=tr415 /usr/local /opt/appstore-4.1.5
+
+RUN mkdir -p /volume1/@appstore /volume1/@appdata/transmission /volume1/@apphome/transmission /volume1/downloads \
+    && ln -s /opt/appstore-4.1.4 /volume1/@appstore/transmission \
+    && /opt/appstore-4.1.4/bin/transmission-daemon --version \
+    && /opt/appstore-4.1.5/bin/transmission-daemon --version

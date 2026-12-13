@@ -18,6 +18,7 @@ for (const [port, version] of [
   [19092, '4.0.0'],
   [19093, '4.0.6'],
   [19095, '4.1.4'],
+  [19087, '4.1.5'],
 ]) {
   const client = new RpcClient(`http://127.0.0.1:${port}/transmission/rpc`),
     session = await client.session();
@@ -33,7 +34,13 @@ for (const [port, version] of [
     'speed-limit-up': session['speed-limit-up'],
     'speed-limit-up-enabled': session['speed-limit-up-enabled'],
   };
-  const service = { 19091: 'tr3', 19092: 'tr4-base', 19093: 'tr4', 19095: 'tr4-current' }[port];
+  const service = {
+    19091: 'tr3',
+    19092: 'tr4-base',
+    19093: 'tr4',
+    19095: 'tr4-current',
+    19087: 'tr415',
+  }[port];
   const runPython = (source) =>
     execFileSync('docker', [
       'compose',
@@ -184,6 +191,7 @@ for (const [port, version] of [
 for (const [port, version] of [
   [19094, '4.0.6'],
   [19090, '4.1.4'],
+  [19086, '4.1.5'],
 ]) {
   const auth = new RpcClient(`http://127.0.0.1:${port}/transmission/rpc`);
   await assert.rejects(auth.session(), { kind: 'auth' });

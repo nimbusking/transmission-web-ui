@@ -5,7 +5,7 @@
 ![Vite](https://img.shields.io/badge/Vite-7-646cff?style=for-the-badge&logo=vite&logoColor=white)
 ![Naive UI](https://img.shields.io/badge/Naive_UI-2-18a058?style=for-the-badge)
 ![Pinia](https://img.shields.io/badge/Pinia-3-ffd859?style=for-the-badge)
-![Transmission](https://img.shields.io/badge/Transmission-3.00_%7C_4.0.x_%7C_4.1.4-e32f2f?style=for-the-badge&logo=transmission&logoColor=white)
+![Transmission](https://img.shields.io/badge/Transmission-3.00_%7C_4.0.x_%7C_4.1.4_%7C_4.1.5-e32f2f?style=for-the-badge&logo=transmission&logoColor=white)
 ![Synology](https://img.shields.io/badge/Synology-DSM-444444?style=for-the-badge&logo=synology&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)
 
@@ -94,17 +94,17 @@ Use the sun/moon button in the bottom-left corner to switch color modes. This sc
 
 ## Supported versions and environments
 
-**Supports Transmission 3.00, 4.0.x, and 4.1.4.** Real-daemon regression records cover 3.00, 4.0.0, 4.0.6, and 4.1.4. Available controls adapt to the server version and returned fields.
+**Supports Transmission 3.00, 4.0.x, 4.1.4, and 4.1.5.** Real-daemon regression records cover 3.00, 4.0.0, 4.0.6, 4.1.4, and 4.1.5. Available controls adapt to the server version and returned fields.
 
 | Environment                                | Deployment method                                                                                |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| SynoCommunity Transmission **4.1.4-32**    | Integrated detection, backup, installation, and verification; deployed on the local Synology NAS |
+| SynoCommunity Transmission **4.1.4-32 / 4.1.5-33** | Integrated detection, backup, installation, and verification; deployed on the local Synology NAS |
 | Standalone Docker container                | Integrated installer or manual resource mount and environment variable                           |
 | Docker Compose / Container Manager project | Add the mount and environment variable to the existing project                                   |
 | Linux / other Transmission installations   | Install static resources and configure the service's supported Web root setting                  |
 | Browsers                                   | Modern browsers supporting ES2022; Chromium, Firefox, and WebKit test entry points are available |
 
-Transmission 3.00 uses legacy Tracker editing; 4.x supports grouped `trackerList` updates. UI compatibility and automatic installer support are separate: other package revisions require checking their service configuration rather than reusing the SynoCommunity 4.1.4-32 adapter unchanged.
+Transmission 3.00 uses legacy Tracker editing; 4.x supports grouped `trackerList` updates. UI compatibility and automatic installer support are separate: other package revisions require checking their service configuration rather than reusing the SynoCommunity 4.1.4-32 / 4.1.5-33 adapter unchanged.
 
 <a id="installation"></a>
 
@@ -128,7 +128,7 @@ Prerequisites: Transmission is installed and running, its original Web UI is rea
 
 Use the **Release attachment**, which embeds the complete offline package. The same-named file in the source repository is a development entry point. Initial integration may briefly interrupt transfers during a service restart. No development runtime or replacement Transmission image is needed on the NAS.
 
-**Synology login page:** Starting with `2.0.0-installer.5`, the default `--login-page auto` uses DSM's system nginx for supported SynoCommunity 4.1.4-32 installations originally using port 9091 with authentication enabled. The browser entry stays on 9091 and RPC moves to 9093; existing credentials are retained. The installer manages upgrades and restores of this entry too. Docker does not receive this login proxy automatically. See the [integrated installer guide](docs/integrated-installer.md) for details (Chinese).
+**Synology login page:** Starting with `2.0.0-installer.5`, the default `--login-page auto` uses DSM's system nginx for supported SynoCommunity 4.1.4-32 / 4.1.5-33 installations originally using port 9091 with authentication enabled. The browser entry stays on 9091 and RPC moves to 9093; existing credentials are retained. The installer manages upgrades and restores of this entry too. Docker does not receive this login proxy automatically. See the [integrated installer guide](docs/integrated-installer.md) for details (Chinese).
 
 ### 2. Manual Docker / Compose integration
 

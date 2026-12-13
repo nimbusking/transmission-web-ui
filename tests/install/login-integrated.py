@@ -6,10 +6,29 @@ import select
 import shutil
 import subprocess
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 os.environ.pop('TRANSMISSION_WEB_HOME', None)
 subprocess.run(['sh', '/repo/lab/synocommunity-setup.sh'], check=True)
+info_path = Path('/var/packages/transmission/INFO')
+
+def read_package_version():
+    for line in info_path.read_text().splitlines():
+        if line.startswith('version='):
+            return line.split('=', 1)[1].strip().strip('"')
+    raise AssertionError('version line missing in package INFO')
+
+def set_package_version(version):
+    lines = info_path.read_text().splitlines()
+    assert any(line.startswith('version=') for line in lines), 'version line missing in package INFO'
+    updated = [f'version="{version}"' if line.startswith('version=') else line for line in lines]
+    info_path.write_text('\n'.join(updated) + '\n')
+
+initial_package_version = os.environ.get('TWUI_TEST_INITIAL_PACKAGE_VERSION')
+if initial_package_version:
+    set_package_version(initial_package_version)
 settings = Path('/var/packages/transmission/var/settings.json')
 data = json.loads(settings.read_text())
 data.update({'rpc-authentication-required': True, 'rpc-username': 'lab', 'rpc-password': 'lab-only-password'})
@@ -74,6 +93,24 @@ def daemon_pid():
 def port():
     return json.loads(settings.read_text())['rpc-port']
 
+def wait_daemon_ready(expected_port, previous_pid=None, timeout=30):
+    deadline = time.monotonic() + timeout
+    pid_file = Path('/var/packages/transmission/var/transmission.pid')
+    while time.monotonic() < deadline:
+        if pid_file.exists():
+            pid_text = pid_file.read_text().strip()
+            if pid_text.isdigit() and pid_text != previous_pid and Path(f'/proc/{pid_text}').exists():
+                try:
+                    with urllib.request.urlopen(f'http://127.0.0.1:{expected_port}/transmission/rpc', timeout=1):
+                        return pid_text
+                except urllib.error.HTTPError as err:
+                    if err.code in (401, 405, 409):
+                        return pid_text
+                except (urllib.error.URLError, OSError):
+                    pass
+        time.sleep(0.1)
+    raise AssertionError(f'Transmission daemon did not become ready on port {expected_port}')
+
 run('--mode', 'package', '--check')
 run('--mode', 'package', '--check', '--login-page', 'off')
 assert port() == 9091
@@ -93,6 +130,12 @@ config.write_text(original_config + '\n# externally changed\n')
 run('--mode', 'package', '--check', success=False)
 assert os.readlink(root / 'web') == first_web
 config.write_text(original_config)
+if read_package_version() != '4.1.5-33':
+    pre_upgrade_pid = daemon_pid()
+    set_package_version('4.1.5-33')
+    subprocess.run(['synopkg', 'stop', 'transmission'], check=True)
+    subprocess.run(['synopkg', 'start', 'transmission'], check=True)
+    wait_daemon_ready(port(), previous_pid=pre_upgrade_pid)
 upgrade_pid = daemon_pid()
 upgrade_actions = Path('/tmp/synopkg-actions').read_text()
 run('--mode', 'package', '--yes')

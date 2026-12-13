@@ -1,5 +1,5 @@
 #!/bin/sh
-# SynoCommunity 4.1.4-32: inspect the real daemon, then use its XDG search path.
+# SynoCommunity 4.1.4-32 / 4.1.5-33: inspect the real daemon, then use its XDG search path.
 # Never source package files, alter vendor scripts, or restart the service.
 set -eu
 umask 022
@@ -86,7 +86,7 @@ for file in service-setup start-stop-status; do
   [ -r "$package_root/scripts/$file" ] || fail "Missing package script: $file"
   sha256sum "$package_root/scripts/$file"
 done
-[ "$version" = 4.1.4-32 ] || fail 'Automatic XDG attachment is validated only for SynoCommunity 4.1.4-32'
+case "$version" in 4.1.4-32|4.1.5-33) :;; *) fail 'Automatic XDG attachment is validated only for SynoCommunity 4.1.4-32 and 4.1.5-33';; esac
 service_user=sc-transmission
 service_uid=$(id -u "$service_user") || fail 'Actual sc-transmission account is missing'
 if [ "$action" = attach ]; then

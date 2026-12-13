@@ -10,7 +10,8 @@ fi
 mkdir -p "$pkg/scripts" "$pkg/var" /managed /data /usr/local/share/transmission/public_html /tmp/busybox-bin
 chown 12345:12345 "$pkg/var" /managed /data
 [ -e "$pkg/target" ] || ln -s /usr/local "$pkg/target"
-printf '%s\n' 'package="transmission"' 'maintainer="SynoCommunity"' 'version="4.1.4-32"' > "$pkg/INFO"
+pkg_version="${TWUI_SC_PACKAGE_VERSION:-4.1.5-33}"
+printf '%s\n' 'package="transmission"' 'maintainer="SynoCommunity"' "version=\"$pkg_version\"" > "$pkg/INFO"
 cp /repo/.lab/synocommunity-upstream/start-stop-status "$pkg/scripts/start-stop-status"
 cat > "$pkg/scripts/service-setup" <<'EOF'
 # Generated variable subset corresponding to spksrc.service.mk; no custom hooks.

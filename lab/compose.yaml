@@ -54,6 +54,23 @@ services:
     ports: ["127.0.0.1:19090:9091"]
     volumes: ["auth414-config:/config", "auth414-data:/data", "../dist:/webui:ro,z"]
     networks: [lab]
+  tr415:
+    image: twui-lab/transmission:4.1.5
+    build:
+      context: ..
+      dockerfile: lab/Dockerfile
+      args:
+        SOURCE_COMMIT: 004527f8d1e96dd853a041fa56a88f699201ed79
+    ports: ["127.0.0.1:19087:9091"]
+    volumes: ["tr415-config:/config", "tr415-data:/data", "../dist:/webui:ro,z"]
+    networks: [lab]
+  tr415-auth:
+    image: twui-lab/transmission:4.1.5
+    profiles: [auth]
+    environment: {TR_USER: lab, TR_PASS: lab-only-password}
+    ports: ["127.0.0.1:19086:9091"]
+    volumes: ["auth415-config:/config", "auth415-data:/data", "../dist:/webui:ro,z"]
+    networks: [lab]
   fixture:
     image: twui-lab/transmission:4.0.6
     profiles: [fixtures]
@@ -89,5 +106,9 @@ volumes:
   auth414-data: {}
   tr414-config: {}
   tr414-data: {}
+  auth415-config: {}
+  auth415-data: {}
+  tr415-config: {}
+  tr415-data: {}
   seed-config: {}
   seed-data: {}

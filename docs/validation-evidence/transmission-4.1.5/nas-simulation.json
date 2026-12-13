@@ -1,0 +1,188 @@
+{
+  "ok": true,
+  "at": "2026-12-13T13:30:16.188695Z",
+  "scope": "Docker NAS replica simulation (--network none): SynoCommunity 4.1.4-32 -> 4.1.5-33 real binary upgrade, baseline 2.1.7 block reproduction, candidate 2.1.8 hot update, restore to 2.1.7, and re-upgrade to 2.1.8",
+  "installers": {
+    "baseline": {
+      "path": "/repo/artifacts/baseline-2.1.7/install-transmission-web-ui.sh",
+      "sha256": "54759d1a049da3e10e22210f4665eeb0801fc08c01cccb31c9e674898583c287",
+      "version": "2.1.7"
+    },
+    "candidate": {
+      "path": "/repo/artifacts/nas-2.1.8/install-transmission-web-ui.sh",
+      "sha256": "0c923cba036e211b6a266e3d17d080e4ff4a2d5572ff050279370f96a591888d",
+      "version": "2.1.8"
+    }
+  },
+  "paths": {
+    "daemonBinary": "/volume1/@appstore/transmission/bin/transmission-daemon",
+    "packageVar": "/volume1/@appdata/transmission",
+    "packageTarget": "/volume1/@appstore/transmission",
+    "serviceHome": "/volume1/@apphome/transmission",
+    "prefix": "/volume1/@appdata/transmission/transmission-web-ui",
+    "xdgLink": "/volume1/@apphome/transmission/.local/share/transmission/public_html",
+    "xdgRegistration": "/volume1/@appdata/transmission/transmission-web-ui/.synocommunity-xdg",
+    "loginRoot": "/usr/local/share/transmission-web-ui-login",
+    "loginWebLink": "/usr/local/share/transmission-web-ui-login/web",
+    "downloadDir": "/volume1/downloads",
+    "backupsDir": "/volume1/@appdata/transmission/.twui-backups-transmission-web-ui"
+  },
+  "pids": {
+    "initial414": "22",
+    "afterBaseline217": "1397",
+    "afterUpgrade415": "2031",
+    "afterCandidate218": "2031",
+    "afterRestore217": "2031",
+    "afterReupgrade218": "2031"
+  },
+  "synopkgActions": [
+    "start",
+    "status",
+    "restart",
+    "stop",
+    "start",
+    "stop",
+    "start",
+    "stop",
+    "start"
+  ],
+  "torrents": [
+    "228f9200d948a8a7e437d8416344d78b80a9a654",
+    "257327096b36552b6d304df271f6837594833265",
+    "6f76856621f50ad77a23f2a3547fb20351fa08e8"
+  ],
+  "steps": [
+    {
+      "id": "a",
+      "name": "setup_nas_replica_414",
+      "passed": true,
+      "details": {
+        "pid": "22",
+        "exe": "/opt/appstore-4.1.4/bin/transmission-daemon",
+        "cmdline": [
+          "/volume1/@appstore/transmission/bin/transmission-daemon",
+          "--config-dir",
+          "/volume1/@appdata/transmission",
+          "--pid-file",
+          "/volume1/@appdata/transmission/transmission.pid",
+          "--logfile",
+          "/volume1/@appdata/transmission/transmission.log"
+        ],
+        "envKeys": [
+          "PATH",
+          "PWD",
+          "SHLVL",
+          "SYNOPKG_DSM_VERSION_MAJOR",
+          "SYNOPKG_PKGDEST",
+          "SYNOPKG_PKGNAME",
+          "SYNOPKG_PKGTMP",
+          "SYNOPKG_PKGVAR",
+          "TMP_DIR",
+          "_"
+        ],
+        "forbiddenEnvAbsent": [
+          "HOME",
+          "XDG_DATA_HOME",
+          "TRANSMISSION_WEB_HOME",
+          "CLUTCH_HOME"
+        ]
+      }
+    },
+    {
+      "id": "b",
+      "name": "seed_torrents_and_verify_414_rpc",
+      "passed": true,
+      "details": {
+        "daemonVersion": "4.1.4 (a6d907d9ea)",
+        "rpcVersion": 19,
+        "torrentCount": 3,
+        "hashes": [
+          "228f9200d948a8a7e437d8416344d78b80a9a654",
+          "257327096b36552b6d304df271f6837594833265",
+          "6f76856621f50ad77a23f2a3547fb20351fa08e8"
+        ]
+      }
+    },
+    {
+      "id": "c",
+      "name": "install_baseline_217_on_414",
+      "passed": true,
+      "details": {
+        "pid": "1397",
+        "rpcPort": 9093,
+        "xdgLinkTarget": "/volume1/@appdata/transmission/transmission-web-ui/current",
+        "currentTarget": "releases/2.1.7/web",
+        "xdgRegistrationLines": [
+          "twui-synocommunity-xdg-v1",
+          "/volume1/@apphome/transmission/.local/share/transmission/public_html",
+          "/volume1/@appdata/transmission/transmission-web-ui/current",
+          "4.1.4-32"
+        ],
+        "loginWebTarget": "releases/20261213-133017.vikvgosT/web",
+        "web9091IndexSha256": "16b3706cedba82ac1c2ee2fcb8618536bd4e26a563299abfb3564df0538f1d1d",
+        "unauthRpc9091Status": 401
+      }
+    },
+    {
+      "id": "d",
+      "name": "upgrade_package_414_to_415",
+      "passed": true,
+      "details": {
+        "pid": "2031",
+        "exe": "/opt/appstore-4.1.5/bin/transmission-daemon",
+        "versionVia9091": "4.1.5 (004527f8d1)",
+        "versionVia9093": "4.1.5 (004527f8d1)",
+        "rpcVersion": 19,
+        "torrentsPreserved": 3,
+        "rpcPort": 9093
+      }
+    },
+    {
+      "id": "e",
+      "name": "reproduce_baseline_217_block_on_415",
+      "passed": true,
+      "details": {
+        "exitCode": 1,
+        "contains41432": true
+      }
+    },
+    {
+      "id": "f",
+      "name": "hot_update_candidate_218_on_415",
+      "passed": true,
+      "details": {
+        "pid": "2031",
+        "hotUpdateNoRestart": true,
+        "currentTarget": "releases/2.1.8/web",
+        "previousTarget": "releases/2.1.7/web",
+        "xdgRegistrationLines": [
+          "twui-synocommunity-xdg-v1",
+          "/volume1/@apphome/transmission/.local/share/transmission/public_html",
+          "/volume1/@appdata/transmission/transmission-web-ui/current",
+          "4.1.4-32"
+        ],
+        "loginWebTarget": "releases/20261213-133025.xl1DEf6b/web",
+        "verifiedWebAssetCount": 52,
+        "web9091IndexSha256": "393f6f86e892d096624ac97bc08048c1bba82e17a34f235e31c1282e3bec9c9f",
+        "daemonVersion": "4.1.5 (004527f8d1)",
+        "rpcVersion": 19,
+        "torrentsPreserved": 3
+      }
+    },
+    {
+      "id": "g",
+      "name": "rollback_to_217_and_reupgrade_218",
+      "passed": true,
+      "details": {
+        "restoredFrom": "/volume1/@appdata/transmission/.twui-backups-transmission-web-ui/20261213-133025.xl1DEf6b",
+        "pidAfterRestore": "2031",
+        "pidAfterReupgrade": "2031",
+        "hotRestoreAndReupgrade": true,
+        "currentTarget": "releases/2.1.8/web",
+        "previousTarget": "releases/2.1.7/web",
+        "loginWebTarget": "releases/20261213-133027.DQmMJn0J/web",
+        "torrentsPreserved": 3
+      }
+    }
+  ]
+}

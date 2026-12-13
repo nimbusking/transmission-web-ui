@@ -1,5 +1,7 @@
 # 新框架架构与维护入口
 
+Transmission 4.1.5适配（2026-12-13）：上游4.1.5无RPC变化（rpc-version仍19），SynoCommunity 4.1.5-33仅升级版本。安装器SynoCommunity准入改为精确白名单4.1.4-32/4.1.5-33，XDG注册记录格式与热更新判断不变；实验环境新增4.1.5，前端业务未改，界面版本2.1.8。详见openspec/changes/support-transmission-4-1-5。
+
 设置实际状态修正（2026-11-16）：SettingsDialog.initialDaemon改为响应式保存基线，保存/服务端导入成功读回后清除对应差异；失败草稿不丢失。watch仅订阅既有app.session及busy，未编辑alt-speed-enabled随最近会话读取更新，已编辑开关和其他字段草稿保留；时段页单独显示最近daemon模式，连接过期时显示不可用，不添加独立轮询或隐式写入。4.0.0启用或准备启用uTP时，在网络/带宽/时段显示实际超速风险和仅暂存关闭入口，仍需原保存按钮提交，不自动启停任务。scripts/test-settings-runtime.mjs与tests/runtime/settings.spec.ts属于开发验证，使用独立临时四版daemon、私有自有数据和本地TCP peer，不加入Release运行依赖。
 
 设置输入深色统一修正（2026-11-16）：SettingsDialog根使用abstract NConfigProvider，不添加DOM并继承父theme/locale/namespace；settingsAppearance按已有dark注入和visualProfile集中定义Input及InputNumber/AutoComplete/TimePicker/Select/ColorPicker的实际内部peer。启用用subtle底色、muted边框和text文字；禁用用canvas底色、muted边框/文字；悬停/聚焦/展开沿用accent与selected，不覆盖错误警告色。浅色返回undefined并完整继承父主题，设置外不改。原D35单独pathInputAppearance已移除，路径标题命中/名称修正继续保留，同行布局/数值/数据/保存方式均不变。此次统一覆盖取代此前“仅路径深色修正”的范围，避免新增控件再次遗漏。

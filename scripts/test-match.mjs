@@ -29,6 +29,7 @@ for (const [port, service] of [
   [19092, 'tr4-base'],
   [19093, 'tr4'],
   [19095, 'tr4-current'],
+  [19087, 'tr415'],
 ]) {
   const client = new RpcClient(`http://127.0.0.1:${port}/transmission/rpc`),
     root = `/data/twui-match-${Date.now()}-${port}`,

@@ -1,6 +1,6 @@
 {
   "name": "transmission-web-ui",
-  "version": "2.1.7",
+  "version": "2.1.8",
   "private": true,
   "type": "module",
   "engines": {
@@ -19,6 +19,7 @@
     "test:installer": "bash tests/install/installer.test.sh && sh tests/install/embedded-helpers.test.sh",
     "test:installer:cwd": "sh tests/install/service-cwd.test.sh",
     "test:installer:login": "sh scripts/test-login-installer.sh",
+    "test:nas-simulation": "sh scripts/test-nas-simulation.sh",
     "test:login-entry": "node scripts/test-login-entry.mjs",
     "test:performance": "playwright test --project=chromium tests/e2e/performance.spec.ts",
     "lab:up": "docker compose -p twui-lab -f lab/compose.yaml --profile auth up -d --build",

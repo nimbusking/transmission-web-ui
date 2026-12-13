@@ -3,7 +3,7 @@
 set -eu
 repo=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
 docker run --rm -i --network none --entrypoint /bin/sh \
-  -v "$repo:/repo:ro,z" twui-lab/synocommunity:4.1.4-32 -s <<'TEST'
+  -v "$repo:/repo:ro,z" twui-lab/synocommunity:4.1.5-33 -s <<'TEST'
 set -eu
 mkdir -p /private-admin /tmp/cwd-web
 chmod 700 /private-admin

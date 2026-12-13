@@ -6,7 +6,7 @@
 
 | 环境 | 适配内容 | 证据要求 |
 | --- | --- | --- |
-| DSM 套件版：目标 SynoCommunity 4.1.4-32 | 独立资源目录、实际服务账户读取权限、Web 根目录配置、套件重启与升级后的配置保留 | 安装器本机测试 + 目标 DSM 实机验证 |
+| DSM 套件版：目标 SynoCommunity 4.1.4-32 / 4.1.5-33 | 独立资源目录、实际服务账户读取权限、Web 根目录配置、套件重启与升级后的配置保留 | 安装器本机测试 + 目标 DSM 实机验证 |
 | DSM Container Manager / Docker | 持久化父目录挂载、相对软链、容器服务用户权限、重启/重建与回滚 | 本机真实 daemon 容器 + DSM 操作验证 |
 | CPU 架构 | 发布的 HTML/JS/CSS 不含本机二进制 | 静态包检查；Transmission 本身必须支持 NAS 架构 |
 
@@ -20,15 +20,15 @@
 
 安装位置由用户明确指定，例如某个持久化共享目录下的 `transmission-web-ui`。`/volume1` 只是常见示例，不能作为自动推断结果。安装器不覆盖套件目录中的官方 UI，也不修改供应方启动脚本。
 
-### SynoCommunity 4.1.4-32 的接入机制
+### SynoCommunity 4.1.4-32 / 4.1.5-33 的接入机制
 
-当前套件版本为 **4.1.4-32**。已增加固定源码 `a6d907d9ea2313143af714d7830feb6c1b60b84c` 的 4.1.4 实验镜像，保留 3.00、4.0.0、4.0.6。4.1.4 旧协议实测 RPC 版本 19，原有界面和命令兼容；其上游新增 JSON-RPC 2.0，但仍支持旧协议。本版使用经过四版验证的旧协议，不声称支持未来移除它的版本。[Transmission 4.1.4 RPC 说明](https://github.com/transmission/transmission/blob/4.1.4/docs/rpc-spec.md)
+当前适配套件版本为 **4.1.4-32 / 4.1.5-33**。已增加固定源码 `a6d907d9ea2313143af714d7830feb6c1b60b84c` 的 4.1.4 实验镜像，保留 3.00、4.0.0、4.0.6。4.1.4 旧协议实测 RPC 版本 19，原有界面和命令兼容；其上游新增 JSON-RPC 2.0，但仍支持旧协议。本版使用经过四版验证的旧协议，不声称支持未来移除它的版本。[Transmission 4.1.4 RPC 说明](https://github.com/transmission/transmission/blob/4.1.4/docs/rpc-spec.md)
 
 SynoCommunity 的启动命令没有通用自定义 Web 环境文件入口，不能把任意 `.env` 文件写入套件就当作生效。本次核对的上游提交为 `5e012dab21d616c9f5a41dabab755caf73b660aa`，测试固定脚本和摘要记录在 `lab/synocommunity-sources.json`。[套件服务定义](https://github.com/SynoCommunity/spksrc/blob/5e012dab21d616c9f5a41dabab755caf73b660aa/spk/transmission/src/service-setup.sh)、[通用启停脚本](https://github.com/SynoCommunity/spksrc/blob/5e012dab21d616c9f5a41dabab755caf73b660aa/mk/spksrc.service/start-stop-status)
 
-Transmission 4.1.4 的 Linux 资源查找支持 XDG：无 CLUTCH_HOME / TRANSMISSION_WEB_HOME 覆盖时，先查实际进程的 XDG_DATA_HOME；未设置则用实际进程 HOME（再回退账户数据库）下的 `.local/share`，随后查该数据目录内 `transmission/public_html/index.html`。因此可在那里创建一个指向独立受管理 prefix/current 的链接，保留套件自带资源和全部启动脚本。[固定版本资源查找源码](https://github.com/transmission/transmission/blob/a6d907d9ea2313143af714d7830feb6c1b60b84c/libtransmission/platform.cc)
+Transmission 4.1.4 的 Linux 资源查找支持 XDG：无 CLUTCH_HOME / TRANSMISSION_WEB_HOME 覆盖时，先查实际进程的 XDG_DATA_HOME；未设置则用实际进程 HOME（再回退账户数据库）下的 `.local/share`，随后查该数据目录内 `transmission/public_html/index.html`。因此可在那里创建一个指向独立受管理 prefix/current 的链接，保留套件自带资源和全部启动脚本。[固定版本资源查找源码](https://github.com/transmission/transmission/blob/a6d907d9ea2313143af714d7830feb6c1b60b84c/libtransmission/platform.cc) 4.1.5（tag 004527f8）的 libtransmission/platform.cc 与 4.1.4 逐字节一致，SynoCommunity 4.1.5-33 的 service-setup.sh/start-stop-status 与 4.1.4-32 摘要一致。
 
-发布包新增 **synocommunity.sh**，默认只读；`--attach` 仅开放给 4.1.4-32，先核对 INFO 的来源/版本、真实 sc-transmission UID、PID 对应二进制与 config-dir、进程身份及有效环境。不会读取或输出 settings.json 和 RPC 密码，不执行 INFO/服务脚本。实际 HOME 不存在、Web 环境覆盖、XDG 数据目录落在临时/系统路径、已有其他 XDG UI、权限不足或工具缺少能力时拒绝接入。不同套件修订号需重新核对，不能仅改版本检查强行安装。
+发布包新增 **synocommunity.sh**，默认只读；`--attach` 仅开放给 4.1.4-32 / 4.1.5-33，先核对 INFO 的来源/版本、真实 sc-transmission UID、PID 对应二进制与 config-dir、进程身份及有效环境。不会读取或输出 settings.json 和 RPC 密码，不执行 INFO/服务脚本。实际 HOME 不存在、Web 环境覆盖、XDG 数据目录落在临时/系统路径、已有其他 XDG UI、权限不足或工具缺少能力时拒绝接入。不同套件修订号需重新核对，不能仅改版本检查强行安装。
 
 ### 在 NAS 上执行
 
@@ -81,7 +81,7 @@ sudo -u sc-transmission -- sh install.sh --prefix /var/packages/transmission/var
 | --- | --- | --- |
 | POSIX sh、BusyBox 工具能力检测；无 Node/Python 离线安装 | 是 | 系统自带工具具体版本 |
 | 空路径、根目录、异常归档、摘要损坏、写权限不足拒绝切换 | 是 | 共享目录 ACL 下的失败表现 |
-| 3.00 / 4.0.0 / 4.0.6 / 4.1.4 静态资源和同源 RPC | 是 | 套件服务 Web 根目录生效 |
+| 3.00 / 4.0.0 / 4.0.6 / 4.1.4 / 4.1.5 静态资源和同源 RPC | 是 | 套件服务 Web 根目录生效 |
 | 非 root UID/GID 读取与父目录只读挂载 | 是 | DSM ACL 和实际服务用户 |
 | 安装、升级、回滚、容器重建后新版本可见 | 是 | Container Manager 操作、套件升级保留 |
 | 反向代理资源路径与 RPC 会话头 | 通用代理可测 | DSM 代理规则和证书 |

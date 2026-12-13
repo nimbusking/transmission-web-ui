@@ -5,7 +5,7 @@
 ![Vite](https://img.shields.io/badge/Vite-7-646cff?style=for-the-badge&logo=vite&logoColor=white)
 ![Naive UI](https://img.shields.io/badge/Naive_UI-2-18a058?style=for-the-badge)
 ![Pinia](https://img.shields.io/badge/Pinia-3-ffd859?style=for-the-badge)
-![Transmission](https://img.shields.io/badge/Transmission-3.00_%7C_4.0.x_%7C_4.1.4-e32f2f?style=for-the-badge&logo=transmission&logoColor=white)
+![Transmission](https://img.shields.io/badge/Transmission-3.00_%7C_4.0.x_%7C_4.1.4_%7C_4.1.5-e32f2f?style=for-the-badge&logo=transmission&logoColor=white)
 ![Synology](https://img.shields.io/badge/Synology-DSM-444444?style=for-the-badge&logo=synology&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)
 
@@ -94,17 +94,17 @@ Modern、Metro、Material 和 Cupertino 四种皮肤分别提供不同的控件�
 
 ## 支持版本与环境
 
-**支持 Transmission 3.00、4.0.x、4.1.4。** 已有真实 daemon 回归记录覆盖 3.00、4.0.0、4.0.6、4.1.4；界面按服务端版本和返回字段展示可用功能。
+**支持 Transmission 3.00、4.0.x、4.1.4、4.1.5。** 已有真实 daemon 回归记录覆盖 3.00、4.0.0、4.0.6、4.1.4、4.1.5；界面按服务端版本和返回字段展示可用功能。
 
 | 环境                                    | 安装方式                                                              |
 | --------------------------------------- | --------------------------------------------------------------------- |
-| SynoCommunity Transmission **4.1.4-32** | 一体化安装器自动检测、备份、接入与验证；本机群晖已部署                |
+| SynoCommunity Transmission **4.1.4-32 / 4.1.5-33** | 一体化安装器自动检测、备份、接入与验证；本机群晖已部署                |
 | 独立 Docker 容器                        | 一体化安装器，或手动挂载静态资源并设置环境变量                        |
 | Docker Compose / Container Manager 项目 | 在原项目中添加卷与环境变量，保留原编排配置                            |
 | Linux / 其他 Transmission 部署          | 独立安装器安装资源，通过服务支持的配置入口设置 Web 根目录             |
 | 浏览器                                  | 支持 ES2022 的现代浏览器；项目提供 Chromium、Firefox、WebKit 测试入口 |
 
-Transmission 3.00 使用旧版 Tracker 编辑方式；4.x 支持 `trackerList` 分组。UI 的版本兼容范围与自动安装器的环境支持范围不同：其他套件版本可按手动部署方式核对服务配置，不能直接套用 SynoCommunity 4.1.4-32 的接入脚本。
+Transmission 3.00 使用旧版 Tracker 编辑方式；4.x 支持 `trackerList` 分组。UI 的版本兼容范围与自动安装器的环境支持范围不同：其他套件版本可按手动部署方式核对服务配置，不能直接套用 SynoCommunity 4.1.4-32 / 4.1.5-33 的接入脚本。
 
 <a id="installation"></a>
 
@@ -128,7 +128,7 @@ Transmission 3.00 使用旧版 Tracker 编辑方式；4.x 支持 `trackerList` �
 
 请下载 **Release 附件**：它内嵌完整离线包；源码仓库内同名文件是开发入口，不是离线交付包。首次接入可能重启服务，传输会短暂暂停；已受管理的纯 UI 升级及对应恢复只切换静态资源，不重启 Transmission。无需在 NAS 安装开发运行时，也无需替换现有 Transmission 镜像。
 
-**群晖登录页：** 从 `2.0.0-installer.5` 起，支持的 SynoCommunity 4.1.4-32 环境在原端口为 9091 且启用认证时，默认 `--login-page auto` 使用 DSM 系统 nginx 提供网页登录入口，原 RPC 调整至 9093，保留账号密码。已有入口的升级与恢复由同一安装器管理。Docker 不自动配置该登录代理。参数和恢复机制见[一体化安装器](docs/integrated-installer.md)。
+**群晖登录页：** 从 `2.0.0-installer.5` 起，支持的 SynoCommunity 4.1.4-32 / 4.1.5-33 环境在原端口为 9091 且启用认证时，默认 `--login-page auto` 使用 DSM 系统 nginx 提供网页登录入口，原 RPC 调整至 9093，保留账号密码。已有入口的升级与恢复由同一安装器管理。Docker 不自动配置该登录代理。参数和恢复机制见[一体化安装器](docs/integrated-installer.md)。
 
 ### 2. Docker / Compose 手动接入
 

@@ -31,7 +31,7 @@ for (const file of source.files) {
 const docker = (args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 60000 });
 execFileSync(
   'docker',
-  ['build', '-f', 'lab/Dockerfile.synocommunity', '-t', 'twui-lab/synocommunity:4.1.4-32', '.'],
+  ['build', '-f', 'lab/Dockerfile.synocommunity', '-t', 'twui-lab/synocommunity:4.1.5-33', '.'],
   { stdio: 'inherit', timeout: 180000 },
 );
 const name = `twui-sc-${Date.now()}`,
@@ -107,7 +107,7 @@ function create() {
     `${uiVolume}:/managed`,
     '--entrypoint',
     '/bin/sh',
-    'twui-lab/synocommunity:4.1.4-32',
+    'twui-lab/synocommunity:4.1.5-33',
     '-c',
     'exec sleep infinity',
   ]);
@@ -136,7 +136,7 @@ try {
   await web('vendor-ui-preserved');
   const original = vendorHashes();
   const inspection = adapter(['--inspect']);
-  assert.match(inspection, /4\.1\.4-32/);
+  assert.match(inspection, /4\.1\.5-33/);
   assert.match(inspection, /Linux simulation/);
   assert.match(inspection, new RegExp(`Effective XDG data home: ${pkg}/var/.local/share`));
   assert.equal(vendorHashes(), original);
@@ -210,7 +210,7 @@ try {
     run(['/bin/sh', '/repo/release/install.sh', '--prefix', prefix, '--uninstall']),
   );
   results.push(
-    'running 4.1.4 daemon follows upgrade/rollback; attached installation refuses premature uninstall',
+    'running 4.1.5 daemon follows upgrade/rollback; attached installation refuses premature uninstall',
   );
   stop();
   docker(['rm', '-f', name]);
@@ -221,10 +221,19 @@ try {
   results.push(
     'fresh Linux container and reinstalled upstream scripts retain binding through persistent package-data/UI volumes',
   );
+  // 4.1.4-32 remains accepted by the exact allowlist.
+  shell(`sed -i 's/4.1.5-33/4.1.4-32/' ${pkg}/INFO`, 'root');
+  assert.match(adapter(['--inspect']), /4\.1\.4-32/);
+  adapter(['--attach', '--prefix', prefix]);
+  shell(`sed -i 's/4.1.4-32/4.1.5-33/' ${pkg}/INFO`, 'root');
+  results.push('4.1.4-32 remains accepted by exact allowlist');
   // Unsupported package version and an overriding environment must never silently attach.
-  shell(`sed -i 's/4.1.4-32/4.1.4-33/' ${pkg}/INFO`, 'root');
+  const link = `${pkg}/var/.local/share/transmission/public_html`;
+  shell(`sed -i 's/4.1.5-33/4.1.6-34/' ${pkg}/INFO`, 'root');
+  assert.throws(() => adapter(['--inspect']));
   assert.throws(() => adapter(['--attach', '--prefix', prefix]));
-  shell(`sed -i 's/4.1.4-33/4.1.4-32/' ${pkg}/INFO`, 'root');
+  assert.equal(shell(`readlink ${link}`).trim(), `${prefix}/current`);
+  shell(`sed -i 's/4.1.6-34/4.1.5-33/' ${pkg}/INFO`, 'root');
   stop();
   start(['CLUTCH_HOME=/usr/local/share/transmission/public_html']);
   assert.throws(() => adapter(['--attach', '--prefix', prefix]));
@@ -238,7 +247,6 @@ try {
   shell(`test ! -e ${pkg}/var/multiline-home`);
   stop();
   start();
-  const link = `${pkg}/var/.local/share/transmission/public_html`;
   shell(`rm ${link}; ln -s /usr/local/share/transmission/public_html ${link}`);
   assert.throws(() => adapter(['--detach', '--prefix', prefix]));
   assert.equal(shell(`readlink ${link}`).trim(), '/usr/local/share/transmission/public_html');
@@ -267,10 +275,10 @@ try {
         at: new Date().toISOString(),
         target: source.packageVersion,
         sourceCommit: source.commit,
-        daemonCommit: 'a6d907d9ea2313143af714d7830feb6c1b60b84c',
+        daemonCommit: '004527f8d1e96dd853a041fa56a88f699201ed79',
         shell: run(['/test-tools/busybox', '--help']).split('\n')[0],
         scope:
-          'Linux package-layout simulation using pinned upstream start-stop-status and package setup, with real 4.1.4; not DSM certification',
+          'Linux package-layout simulation using pinned upstream start-stop-status and package setup, with real 4.1.5; not DSM certification',
         results,
       },
       null,

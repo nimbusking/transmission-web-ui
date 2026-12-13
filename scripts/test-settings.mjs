@@ -13,7 +13,7 @@ await build({
 const { SESSION_FIELDS } = await import('../.lab/settings-model/fields.js');
 const script = await readFile('tests/fixtures/settings-rpc.py', 'utf8'),
   results = [];
-for (const version of ['3.00', '4.0.0', '4.0.6', '4.1.4']) {
+for (const version of ['3.00', '4.0.0', '4.0.6', '4.1.4', '4.1.5']) {
   const name = `twui-settings-check-${version.replaceAll('.', '-')}-${Date.now()}`;
   let started = false;
   try {
