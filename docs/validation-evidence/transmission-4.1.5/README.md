@@ -54,4 +54,4 @@ NAS复刻模拟要点：/volume1/@appstore、@appdata、@apphome路径与无HOME
 
 ## NAS实机（用户执行）
 - G0只读核查（2026-12-13，DS923+）：通过。套件4.1.5-33运行；daemon `/volume1/@appstore/transmission/bin/transmission-daemon --config-dir /volume1/@appdata/transmission`，无HOME/XDG/Web覆盖环境；`current`→`releases/2.1.7/web`，`previous`→2.1.6；`.synocommunity-xdg`前三行与`/volume1/@apphome/transmission/.local/share/transmission/public_html`→prefix/current一致，第4行4.1.4-32；登录入口受管、web→releases版本目录、`nginx -t`通过；9091(nginx) web 200 / rpc 401，9093(daemon) 401，rpc-port 9093、认证开启、rpc-bind-address 0.0.0.0（既有设置）。结论：满足2.1.8热更新条件（package-hot-update=1，login existing）。
-- G5安装验收：待执行。
+- G5安装验收（2026-12-13，DS923+）：使用提交27740e0重新打包的`install-transmission-web-ui.sh`（SHA256 073b2db19e7c9c34b786a5687195d9151c75f042354e6372d13e8f84fa0025e2）安装成功；用户确认关于页显示UI 2.1.8、Transmission 4.1.5，任务启停与详情查看正常。该正式包在本机NAS复刻模拟中步骤a–g全部通过。

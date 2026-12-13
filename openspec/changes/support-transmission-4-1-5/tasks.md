@@ -34,4 +34,4 @@
 - [x] 5.5 证据归档`docs/validation-evidence/transmission-4.1.5/`（docs/validation-evidence/transmission-4.1.5/README.md与nas-simulation.json）
 - [x] 5.6 监督复核：逐项对照本设计及Out of Scope，确认`src/`无业务变更（src无diff；范围外文件未改；白名单精确、无范围匹配；XDG注册格式与热更新判断未改；lint/unit/format/validate通过）
 - [x] 5.8 NAS复刻安装模拟（用户2026-12-13要求，安装NAS前执行）：按G0实测复刻/volume1路径、无HOME进程环境、settings与登录入口；真实4.1.4→4.1.5二进制升级；2.1.7基线阻断复现、2.1.8热更新、回退与再升级；结果`docs/validation-evidence/transmission-4.1.5/nas-simulation.json`——通过（agy执行+监督独立复跑，步骤a–g全部通过）
-- [ ] 5.7 用户NAS实机安装验收（G5）
+- [x] 5.7 用户NAS实机安装验收（G5）（2026-12-13 DS923+，使用提交27740e0重新打包的安装器SHA256 073b2db1…25e2安装成功；用户确认关于页显示UI 2.1.8与Transmission 4.1.5，任务启停与详情查看正常）
