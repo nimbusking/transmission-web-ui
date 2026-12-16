@@ -1,28 +1,49 @@
 [
   {
-    "step_title": "Transmission RPC",
+    "step_title": "Transmission RPC 与授权目录",
     "items": [
       {
         "type": "textfield",
-        "desc": "PoC 服务自己调用 Transmission RPC 使用的地址与账号（与 Web UI 登录账号相同即可）。只写入套件私有目录，权限 600。",
+        "desc": "配置后台迁移服务访问 Transmission RPC 使用的地址与账号（与 Web UI 登录账号一致即可）。凭据仅写入套件私有目录，权限为 600。",
         "subitems": [
-          { "key": "wizard_rpc_url", "desc": "RPC 地址", "defaultValue": "http://127.0.0.1:9093/transmission/rpc" },
-          { "key": "wizard_rpc_user", "desc": "RPC 用户名", "defaultValue": "" }
+          {
+            "key": "wizard_rpc_url",
+            "desc": "RPC 地址",
+            "defaultValue": "http://127.0.0.1:9093/transmission/rpc"
+          },
+          {
+            "key": "wizard_rpc_user",
+            "desc": "RPC 用户名",
+            "defaultValue": ""
+          }
         ]
       },
       {
         "type": "password",
         "desc": "",
         "subitems": [
-          { "key": "wizard_rpc_pass", "desc": "RPC 密码" }
+          {
+            "key": "wizard_rpc_pass",
+            "desc": "RPC 密码"
+          }
         ]
       },
       {
         "type": "textfield",
-        "desc": "PoC 只允许在以下两个测试目录内读写，请先在 File Station 中创建它们。",
+        "desc": "填写允许后台迁移读写的授权根目录（必须为以 / 开头的绝对路径，多个目录用英文逗号分隔，例如 /volume1/video,/volumeUSB1/usbshare1-2）。<br><br>安装后需在“控制面板 > 共享文件夹 > 编辑 > 权限 > 系统内部用户”中给 twui-helper 授予读写权限。",
         "subitems": [
-          { "key": "wizard_root_a", "desc": "测试目录 A", "defaultValue": "/volume1/video/_trhelper_poc" },
-          { "key": "wizard_root_b", "desc": "测试目录 B", "defaultValue": "/volumeUSB1/usbshare1-2/_trhelper_poc" }
+          {
+            "key": "wizard_roots",
+            "desc": "授权根目录（逗号分隔）",
+            "defaultValue": "",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^\\s*\\//",
+                "errorText": "请填写至少一个以 / 开头的绝对路径，多个目录请用英文逗号分隔"
+              }
+            }
+          }
         ]
       }
     ]

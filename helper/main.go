@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -19,7 +20,29 @@ import (
 
 func main() {
 	configPath := flag.String("config", "config.json", "path to config.json")
+	initConfigPath := flag.String("init-config", "", "initialize config.json from wizard environment variables if absent")
+	upgradeConfigPath := flag.String("upgrade-config", "", "update config.json from non-empty wizard environment variables")
 	flag.Parse()
+
+	if *initConfigPath != "" && *upgradeConfigPath != "" {
+		fmt.Fprintln(os.Stderr, "不能同时指定 -init-config 和 -upgrade-config")
+		os.Exit(1)
+	}
+	if *initConfigPath != "" {
+		if err := initConfigFromEnv(*initConfigPath, readWizardEnv(os.Getenv)); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *upgradeConfigPath != "" {
+		if err := upgradeConfigFromEnv(*upgradeConfigPath, readWizardEnv(os.Getenv)); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 
 	cfg, err := loadConfig(*configPath)

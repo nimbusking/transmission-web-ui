@@ -17,6 +17,9 @@ const (
 	apiVersion  = 1
 	apiPrefix   = "/transmission/helper/v1"
 
+	defaultListen = "127.0.0.1:9095"
+	defaultRPCURL = "http://127.0.0.1:9093/transmission/rpc"
+
 	maxLimitMBps = 10000
 )
 
@@ -36,8 +39,8 @@ func loadConfig(path string) (*Config, error) {
 		return nil, err
 	}
 	c := &Config{
-		Listen: "127.0.0.1:9095",
-		RPCURL: "http://127.0.0.1:9093/transmission/rpc",
+		Listen: defaultListen,
+		RPCURL: defaultRPCURL,
 	}
 	if err := json.Unmarshal(raw, c); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
@@ -182,8 +185,10 @@ func writeJSONAtomic(path string, v any, perm os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	if _, err = f.Write(raw); err == nil {
-		err = f.Sync()
+	if err = f.Chmod(perm); err == nil {
+		if _, err = f.Write(raw); err == nil {
+			err = f.Sync()
+		}
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -193,4 +198,148 @@ func writeJSONAtomic(path string, v any, perm os.FileMode) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// WizardEnv holds DSM package wizard environment variables used to initialize
+// or upgrade config.json.
+type WizardEnv struct {
+	RPCURL  string
+	RPCUser string
+	RPCPass string
+	Roots   string
+	PkgVar  string
+}
+
+func readWizardEnv(getenv func(string) string) WizardEnv {
+	return WizardEnv{
+		RPCURL:  getenv("wizard_rpc_url"),
+		RPCUser: getenv("wizard_rpc_user"),
+		RPCPass: getenv("wizard_rpc_pass"),
+		Roots:   getenv("wizard_roots"),
+		PkgVar:  getenv("SYNOPKG_PKGVAR"),
+	}
+}
+
+// parseWizardRoots splits wizard_roots by comma, semicolon, or newline,
+// trims whitespace, validates every entry is an absolute path, cleans and
+// deduplicates them, and requires at least one entry.
+func parseWizardRoots(raw string) ([]string, error) {
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ';' || r == '\n' || r == '\r'
+	})
+	var roots []string
+	seen := make(map[string]bool)
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		if trimmed == "" {
+			continue
+		}
+		if !filepath.IsAbs(trimmed) {
+			return nil, fmt.Errorf("授权根目录必须是绝对路径（以 / 开头），无效路径：%q", trimmed)
+		}
+		clean := filepath.Clean(trimmed)
+		if !seen[clean] {
+			seen[clean] = true
+			roots = append(roots, clean)
+		}
+	}
+	if len(roots) == 0 {
+		return nil, errors.New("授权根目录不能为空，请至少填写一个绝对路径（例如 /volume1/video）")
+	}
+	return roots, nil
+}
+
+// initConfigFromEnv creates path from DSM wizard environment variables if path
+// does not already exist. Existing files are left untouched.
+func initConfigFromEnv(path string, env WizardEnv) error {
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("检查配置文件失败：%v", err)
+	}
+
+	roots, err := parseWizardRoots(env.Roots)
+	if err != nil {
+		return err
+	}
+	rpcURL := strings.TrimSpace(env.RPCURL)
+	if rpcURL == "" {
+		rpcURL = defaultRPCURL
+	}
+	dataDir := strings.TrimSpace(env.PkgVar)
+	if dataDir == "" {
+		dataDir = filepath.Dir(path)
+	}
+
+	cfg := Config{
+		Listen:  defaultListen,
+		RPCURL:  rpcURL,
+		RPCUser: env.RPCUser,
+		RPCPass: env.RPCPass,
+		Roots:   roots,
+		DataDir: dataDir,
+	}
+	if err := writeJSONAtomic(path, cfg, 0o600); err != nil {
+		return fmt.Errorf("写入配置文件失败：%v", err)
+	}
+	return nil
+}
+
+// upgradeConfigFromEnv updates an existing config file with any non-empty DSM
+// wizard fields, leaving blank fields, settings.json, and jobs/ untouched.
+// If path does not exist, it behaves identically to initConfigFromEnv.
+func upgradeConfigFromEnv(path string, env WizardEnv) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return initConfigFromEnv(path, env)
+		}
+		return fmt.Errorf("读取现有配置文件失败：%v", err)
+	}
+
+	rpcURL := strings.TrimSpace(env.RPCURL)
+	rpcUser := env.RPCUser
+	rpcPass := env.RPCPass
+	rootsRaw := strings.TrimSpace(env.Roots)
+	if rpcURL == "" && rpcUser == "" && rpcPass == "" && rootsRaw == "" {
+		return nil
+	}
+
+	cfg := Config{
+		Listen: defaultListen,
+		RPCURL: defaultRPCURL,
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return fmt.Errorf("解析现有配置文件失败：%v", err)
+	}
+	if rpcURL != "" {
+		cfg.RPCURL = rpcURL
+	}
+	if rpcUser != "" {
+		cfg.RPCUser = rpcUser
+	}
+	if rpcPass != "" {
+		cfg.RPCPass = rpcPass
+	}
+	if rootsRaw != "" {
+		roots, err := parseWizardRoots(env.Roots)
+		if err != nil {
+			return err
+		}
+		cfg.Roots = roots
+	}
+	if strings.TrimSpace(cfg.Listen) == "" {
+		cfg.Listen = defaultListen
+	}
+	if cfg.DataDir == "" {
+		if dataDir := strings.TrimSpace(env.PkgVar); dataDir != "" {
+			cfg.DataDir = dataDir
+		} else {
+			cfg.DataDir = filepath.Dir(path)
+		}
+	}
+	if err := writeJSONAtomic(path, cfg, 0o600); err != nil {
+		return fmt.Errorf("写入配置文件失败：%v", err)
+	}
+	return nil
 }

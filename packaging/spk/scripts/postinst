@@ -1,22 +1,22 @@
 #!/bin/sh
 . "$(dirname "$0")/common"
 
-mkdir -p "$PKGVAR"
-if [ ! -f "$CONFIG" ]; then
-    umask 077
-    cat > "$CONFIG" <<JSON
-{
-  "listen": "127.0.0.1:9095",
-  "rpc_url": "$(json_escape "${wizard_rpc_url:-http://127.0.0.1:9093/transmission/rpc}")",
-  "rpc_user": "$(json_escape "$wizard_rpc_user")",
-  "rpc_pass": "$(json_escape "$wizard_rpc_pass")",
-  "roots": [
-    "$(json_escape "${wizard_root_a:-/volume1/video/_trhelper_poc}")",
-    "$(json_escape "${wizard_root_b:-/volumeUSB1/usbshare1-2/_trhelper_poc}")"
-  ],
-  "data_dir": "$(json_escape "$PKGVAR")"
-}
-JSON
-    chmod 600 "$CONFIG"
+if ! mkdir -p "$PKGVAR" 2>/dev/null; then
+    msg="无法创建套件数据目录：$PKGVAR"
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$msg" >> "$SYNOPKG_TEMP_LOGFILE"
+    fi
+    printf '%s\n' "$msg" >&2
+    exit 1
+fi
+
+err_out="$("$BIN" -init-config "$CONFIG" 2>&1)"
+rc=$?
+if [ "$rc" -ne 0 ]; then
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$err_out" >> "$SYNOPKG_TEMP_LOGFILE"
+    fi
+    printf '%s\n' "$err_out" >&2
+    exit "$rc"
 fi
 exit 0
