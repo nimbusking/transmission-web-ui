@@ -1,0 +1,30 @@
+[
+  {
+    "step_title": "Transmission RPC",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "PoC 服务自己调用 Transmission RPC 使用的地址与账号（与 Web UI 登录账号相同即可）。只写入套件私有目录，权限 600。",
+        "subitems": [
+          { "key": "wizard_rpc_url", "desc": "RPC 地址", "defaultValue": "http://127.0.0.1:9093/transmission/rpc" },
+          { "key": "wizard_rpc_user", "desc": "RPC 用户名", "defaultValue": "" }
+        ]
+      },
+      {
+        "type": "password",
+        "desc": "",
+        "subitems": [
+          { "key": "wizard_rpc_pass", "desc": "RPC 密码" }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "PoC 只允许在以下两个测试目录内读写，请先在 File Station 中创建它们。",
+        "subitems": [
+          { "key": "wizard_root_a", "desc": "测试目录 A", "defaultValue": "/volume1/video/_trhelper_poc" },
+          { "key": "wizard_root_b", "desc": "测试目录 B", "defaultValue": "/volumeUSB1/usbshare1-2/_trhelper_poc" }
+        ]
+      }
+    ]
+  }
+]
