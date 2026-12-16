@@ -35,7 +35,7 @@ test('directory match survives dialog closure, keeps partial decisions and verif
         tag: body.tag,
         arguments:
           body.method === 'session-get'
-            ? { version: '4.0.6', 'rpc-version': 17 }
+            ? { version: '4.0.6', 'rpc-version': 17, 'download-dir': '/candidate-b' }
             : body.method === 'torrent-get'
               ? { torrents: targets }
               : {},
@@ -43,12 +43,17 @@ test('directory match survives dialog closure, keeps partial decisions and verif
     });
   });
   await page.goto('/?lang=en');
+  await page.getByLabel('Username', { exact: true }).fill('demo');
+  await page.getByRole('button', { name: 'Enter workspace', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Select current page', exact: true }).check();
   await page.locator('[data-torrent-id="1"]').click({ button: 'right' });
   await page.locator('.n-dropdown-menu').getByText('Find existing data', { exact: true }).click();
-  await page
-    .getByPlaceholder('Candidate directories, one per line')
-    .fill('/candidate-a\n/candidate-b');
+  const candidates = page.getByPlaceholder('Candidate directories, one per line');
+  await candidates.fill('/candidate-a');
+  await page.locator('.directory-list .n-select').click();
+  await page.locator('.n-base-select-option').getByText('/candidate-b').click();
+  await expect(candidates).toHaveValue('/candidate-a\n/candidate-b');
+  expect(writes).toEqual([]);
   await page.getByRole('button', { name: 'Start matching', exact: true }).click();
   await expect
     .poll(() => writes.filter((write) => write.method === 'torrent-verify').length)

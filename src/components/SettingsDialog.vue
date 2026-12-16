@@ -14,10 +14,11 @@ import {
   NAlert,
   NColorPicker,
   NTimePicker,
-  NAutoComplete,
   useMessage,
 } from 'naive-ui';
 import { useI18n } from 'vue-i18n';
+import DirectoryListInput from './DirectoryListInput.vue';
+import PathInput from './PathInput.vue';
 import { useAppStore } from '../stores/app';
 import { languages } from '../i18n';
 import { formControlOverrides, visualProfile, visualTheme } from '../domain/visual-themes';
@@ -110,12 +111,22 @@ const alternateState = computed(() =>
       ? t('scheduleStateAlternate')
       : t('scheduleStateNormal'),
 );
-const directoryOptions = computed(() => [
-  ...new Set([
-    ...app.settings.folderDictionary,
-    ...app.torrents.map((x) => x.downloadDir).filter((x): x is string => !!x),
-  ]),
-]);
+watch(
+  () => daemonDraft['download-dir'],
+  () => (spaceResult.value = undefined),
+);
+const pathOptions = computed(() => {
+  const options: Record<string, string[]> = { 'download-dir': app.directoryOptions };
+  const incomplete = initialDaemon['incomplete-dir'];
+  options['incomplete-dir'] = incomplete
+    ? [...new Set([incomplete, ...app.directoryOptions])]
+    : app.directoryOptions;
+  // Script fields take executable filenames, never download directories.
+  const scripts = availableFields.value.filter(({ key }) => key.endsWith('-filename'));
+  const filenames = [...new Set(scripts.map(({ key }) => initialDaemon[key]).filter(Boolean))];
+  for (const { key } of scripts) options[key] = filenames;
+  return options;
+});
 const availableSections = computed<TransferSection[]>(() =>
   report.value
     ? [
@@ -404,7 +415,7 @@ async function external(kind: 'trackers' | 'release') {
                   <label
                     v-if="!['alt-speed-time-begin', 'alt-speed-time-end'].includes(field.key)"
                     :id="'setting-' + field.key + '-label'"
-                    :for="field.key === 'download-dir' ? undefined : 'setting-' + field.key"
+                    :for="pathOptions[field.key] ? undefined : 'setting-' + field.key"
                     >{{
                       field.key === 'alt-speed-time-begin'
                         ? t('scheduleStart')
@@ -415,16 +426,14 @@ async function external(kind: 'trackers' | 'release') {
                             : fieldLabel(field.key)
                     }}</label
                   >
-                  <NAutoComplete
-                    v-if="field.key === 'download-dir'"
-                    class="settings-path-input"
+                  <PathInput
+                    v-if="pathOptions[field.key]"
+                    :class="{ 'settings-path-input': field.key === 'download-dir' }"
                     v-model:value="daemonDraft[field.key]"
-                    :input-props="{
-                      id: 'setting-' + field.key,
-                      'aria-labelledby': 'setting-' + field.key + '-label',
-                    }"
-                    :options="directoryOptions"
-                    :disabled="busy"
+                    :input-id="'setting-' + field.key"
+                    :options="pathOptions[field.key]"
+                    :disabled="disabled(field.key)"
+                    :placeholder="fieldLabel(field.key)"
                   />
                   <label
                     v-else-if="
@@ -606,10 +615,10 @@ async function external(kind: 'trackers' | 'release') {
           </div>
           <div v-if="group === 'folders'" class="form-stack">
             <p>{{ t('folderHint') }}</p>
-            <NInput
+            <DirectoryListInput
               v-model:value="folderText"
-              :input-props="{ 'aria-label': t('folderDictionary') }"
-              type="textarea"
+              :label="t('folderDictionary')"
+              :disabled="busy"
               :autosize="{ minRows: 8, maxRows: 16 }"
             /><NButton type="primary" :loading="busy" @click="saveFolders">{{ t('save') }}</NButton>
           </div>

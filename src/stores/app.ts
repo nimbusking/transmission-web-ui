@@ -159,6 +159,15 @@ export const useAppStore = defineStore('application', () => {
     disposed = false;
   const identityVersions = new Map<number, number>();
   const torrents = computed(() => Array.from(byId.values()));
+  const directoryOptions = computed(() =>
+    normalizeFolders(
+      [
+        session.value?.['download-dir'],
+        ...settings.value.folderDictionary,
+        ...torrents.value.map((item) => item.downloadDir),
+      ].filter((path): path is string => typeof path === 'string' && !/[\r\n]/.test(path)),
+    ),
+  );
   const current = computed(() =>
     selectedId.value === null ? undefined : byId.get(selectedId.value),
   );
@@ -1058,6 +1067,7 @@ export const useAppStore = defineStore('application', () => {
     freeSpace,
     byId,
     torrents,
+    directoryOptions,
     generation,
     ready,
     connecting,

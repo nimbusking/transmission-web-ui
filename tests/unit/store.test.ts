@@ -62,6 +62,20 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
+it('suggests distinct server directories in priority order and follows changes without RPC calls', () => {
+  const before = calls.length;
+  expect(app.directoryOptions).toEqual([]);
+  app.session = { ...app.session!, 'download-dir': '/default', 'config-dir': '/config' };
+  app.settings = { ...app.settings, folderDictionary: ['/movies', ' /default ', '   '] };
+  app.byId.set(1, { id: 1, downloadDir: '/movies' });
+  app.byId.set(2, { id: 2, downloadDir: '/Movies' });
+  app.byId.set(3, { id: 3, downloadDir: '/data\n/unexpected' });
+  app.byId.set(4, { id: 4 });
+  expect(app.directoryOptions).toEqual(['/default', '/movies', '/Movies']);
+  app.byId.set(2, { id: 2, downloadDir: '/电影/测试 1' });
+  expect(app.directoryOptions).toEqual(['/default', '/movies', '/电影/测试 1']);
+  expect(calls).toHaveLength(before);
+});
 it('B01/B03/B10: empty startup works and failed refresh preserves cache and error text', async () => {
   expect(app.ready).toBe(true);
   expect(app.torrents).toEqual([]);

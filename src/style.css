@@ -541,6 +541,14 @@ button:disabled {
   flex-direction: column;
   gap: 6px;
 }
+.path-option {
+  display: block;
+  direction: rtl;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
@@ -1170,6 +1178,11 @@ button:disabled {
   align-self: center;
 }
 @media (max-width: 767px), (pointer: coarse) {
+  :is(.path-input, .directory-list) :is(.n-input, .n-base-selection) {
+    --n-height: 44px !important;
+    --n-font-size: 16px !important;
+  }
+  :is(.path-input, .directory-list) :is(input, textarea),
   :is(.settings-dialog, .settings-transfer, .settings-confirm)
     :is(input:not([type='file']), textarea) {
     font-size: 16px;

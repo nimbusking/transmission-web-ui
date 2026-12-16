@@ -4,6 +4,7 @@ import { ref, watch, onUnmounted } from 'vue';
 import { NModal, NInput, NButton, NAlert } from 'naive-ui';
 import { useI18n } from 'vue-i18n';
 import { useAppStore } from '../stores/app';
+import DirectoryListInput from './DirectoryListInput.vue';
 import type { TorrentTarget, Tracker } from '../domain/types';
 import { trackerSnapshot, trackerPatch } from '../domain/tracker-edit';
 import { errorMessage } from '../domain/torrents';
@@ -144,10 +145,11 @@ async function replace() {
       </div></template
     ><template v-else
       ><p>{{ t('matchHint') }}</p>
-      <NInput
+      <DirectoryListInput
         v-model:value="folders"
-        type="textarea"
+        :label="t('candidates')"
         :placeholder="t('candidates')"
+        :disabled="busy || app.matchJob?.running"
         :autosize="{ minRows: 3, maxRows: 8 }"
       />
       <div class="button-row">

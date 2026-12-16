@@ -231,10 +231,12 @@ Edit Tracker URLs in the Tracker tab. Transmission 4.x supports groups; 3.00 use
 
 ### 5. Move directories or match existing data
 
-Use the move action when relocating data, checking the destination and whether files should be moved. To associate existing files:
+Select one or more transfers and choose **Change location**. As in **Add transfer**, click **Download directory** to choose from the server default, the directory dictionary, and existing transfer directories. Type to filter the list or enter a new server path. Files move only if you check **Move files to the new directory** and confirm.
+
+To associate existing files, use **Find existing data**.
 
 1. Pause torrents, wait for complete metadata, and prepare candidate server paths.
-2. Select torrents and candidate directories in the directory-matching workflow.
+2. Append candidate directories from the dropdown or paste one path per line. Check the order before starting the match.
 3. Matching locates data using `move=false` and verifies it; it does not move files. Partial matches wait for a decision.
 4. Choose whether to continue, keep a result, or restore the original directory and verify. Export the log when needed.
 5. After reloading the page, check daemon state before using the explicit reconcile-and-resume action. Cancellation stops subsequent commands; already submitted verification may continue.
@@ -245,7 +247,8 @@ Settings are organized into basic, network, bandwidth, schedule, directory dicti
 
 - UI preferences such as language, refresh interval, and page size save immediately.
 - Server edits require **Save server parameters**. Closing the dialog does not submit the draft. Schedules use the Transmission device's timezone.
-- The directory dictionary stores frequently used paths. User labels have names, descriptions, colors, and torrent associations; deleting a label does not remove torrents.
+- Choose or type the default and incomplete download directories. In the directory dictionary, append paths from the dropdown or paste one per line. Script fields suggest only script files already configured on the server.
+- User labels have names, descriptions, colors, and torrent associations. Deleting a label does not remove torrents.
 - Import/export at the bottom lets you select UI preferences, directories, labels and associations, or Transmission settings. Exports contain saved values.
 - Preview imports first. Server settings are unselected by default and require a separate difference review and confirmation. See [migration details](docs/migration.md) for legacy formats.
 

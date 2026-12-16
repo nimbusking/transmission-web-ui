@@ -1,16 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import {
-  NModal,
-  NInput,
-  NAutoComplete,
-  NCheckbox,
-  NSelect,
-  NButton,
-  NAlert,
-  useMessage,
-} from 'naive-ui';
-import { Upload, File as FileIcon, X, FolderOpen } from '@lucide/vue';
+import { NModal, NInput, NCheckbox, NSelect, NButton, NAlert, useMessage } from 'naive-ui';
+import { Upload, File as FileIcon, X } from '@lucide/vue';
+import PathInput from './PathInput.vue';
 import { useI18n } from 'vue-i18n';
 import { useAppStore } from '../stores/app';
 import { errorMessage } from '../domain/torrents';
@@ -33,15 +25,6 @@ const fileInput = ref<HTMLInputElement>();
 const dialogContent = ref<HTMLElement>();
 watch(dialogContent, (element) => element?.focus({ preventScroll: true }), { flush: 'post' });
 const dragging = ref(false);
-const directoryOptions = computed(() =>
-  [
-    ...new Set([
-      String(app.session?.['download-dir'] ?? ''),
-      ...app.settings.folderDictionary,
-      ...app.torrents.map((item) => item.downloadDir ?? ''),
-    ]),
-  ].filter(Boolean),
-);
 function choose(event: Event) {
   const input = event.target as HTMLInputElement;
   if (!busy.value) files.value.push(...Array.from(input.files ?? []));
@@ -153,15 +136,14 @@ async function submit() {
       </div>
       <div class="add-directory">
         <label id="add-directory-label">{{ t('directory') }}</label>
-        <NAutoComplete
+        <PathInput
+          input-id="add-directory"
           v-model:value="directory"
-          :options="directoryOptions"
+          :options="app.directoryOptions"
           :disabled="busy"
-          :input-props="{ 'aria-labelledby': 'add-directory-label' }"
           :placeholder="t('directory')"
-        >
-          <template #suffix><FolderOpen :size="18" aria-hidden="true" /></template> </NAutoComplete
-        ><small class="muted">{{ t('addHint') }}</small>
+        />
+        <small class="muted">{{ t('addHint') }}</small>
       </div>
       <label class="torrent-address"
         >{{ t('urls')
@@ -294,9 +276,6 @@ async function submit() {
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-.add-directory :deep(.n-auto-complete) {
-  min-width: 0;
 }
 .add-directory small {
   line-height: 1.5;

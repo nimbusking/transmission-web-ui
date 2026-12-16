@@ -12,6 +12,7 @@ import {
   useMessage,
 } from 'naive-ui';
 import { useI18n } from 'vue-i18n';
+import PathInput from './PathInput.vue';
 import { useAppStore } from '../stores/app';
 import type { TorrentTarget } from '../domain/types';
 import { LIMIT_FIELDS, type LimitIntent, type LimitBaseline } from '../domain/limits';
@@ -103,8 +104,10 @@ async function loadLimits() {
 }
 if (props.action === 'limits') void loadLimits();
 const cancelButton = ref<{ $el: HTMLButtonElement } | null>(null);
+watch(cancelButton, focusCancel, { flush: 'post' });
 function focusCancel() {
-  if (['verify', 'startAll', 'stopAll'].includes(props.action)) cancelButton.value?.$el.focus();
+  if (['move', 'verify', 'startAll', 'stopAll'].includes(props.action))
+    cancelButton.value?.$el.focus();
 }
 async function submit() {
   if (busy.value) return;
@@ -185,6 +188,7 @@ async function submit() {
 <template>
   <NModal
     :show="true"
+    :auto-focus="action !== 'move'"
     @update:show="
       (show) => {
         if (!show && !busy) emit('close');
@@ -217,14 +221,20 @@ async function submit() {
         <NCheckbox v-model:checked="deleteData">{{ t('deleteData') }}</NCheckbox></template
       ><label v-if="action === 'rename'">{{ t('newName') }}<NInput v-model:value="name" /></label
       ><template v-if="action === 'move'"
-        ><label>{{ t('directory') }}<NInput v-model:value="directory" /></label
-        ><NSelect
-          v-if="app.settings.folderDictionary.length"
-          :options="app.settings.folderDictionary.map((value) => ({ label: value, value }))"
-          :placeholder="t('folderDictionary')"
-          @update:value="(value) => (directory = value)"
-        /><NCheckbox v-model:checked="move">{{ t('moveData') }}</NCheckbox
-        ><NCheckbox v-model:checked="verify">{{ t('verifyAfter') }}</NCheckbox
+        ><div class="move-directory">
+          <label id="move-directory-label">{{ t('directory') }}</label>
+          <PathInput
+            input-id="move-directory"
+            v-model:value="directory"
+            :options="app.directoryOptions"
+            :disabled="busy"
+            :placeholder="t('directory')"
+          />
+        </div>
+        <NCheckbox v-model:checked="move" :disabled="busy">{{ t('moveData') }}</NCheckbox><NCheckbox
+          v-model:checked="verify"
+          :disabled="busy"
+          >{{ t('verifyAfter') }}</NCheckbox
         ><small v-if="verify">{{ t('verifyHint') }}</small
         ><small>{{ t('locateHint') }}</small></template
       ><template v-if="action === 'limits'">
@@ -284,6 +294,7 @@ async function submit() {
           :type="action === 'remove' ? 'error' : 'primary'"
           :loading="busy"
           :disabled="
+            (action === 'move' && !directory.trim()) ||
             (action === 'verify' && verificationAttempted) ||
             globalAttempted ||
             (action === 'limits' && limitDisabled)
@@ -295,3 +306,11 @@ async function submit() {
     ></NModal
   >
 </template>
+<style scoped>
+.move-directory {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+}
+</style>

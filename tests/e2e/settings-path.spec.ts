@@ -19,6 +19,10 @@ async function fixture(page: Page) {
                 'config-dir': '/config',
                 'incomplete-dir-enabled': false,
                 'incomplete-dir': '/incomplete',
+                'script-torrent-done-enabled': true,
+                'script-torrent-done-filename': '/scripts/done.sh',
+                'script-torrent-added-enabled': true,
+                'script-torrent-added-filename': '/scripts/added.sh',
               }
             : body.method === 'torrent-get'
               ? {
@@ -35,6 +39,8 @@ async function fixture(page: Page) {
     });
   });
   await page.goto('/?lang=en');
+  await page.getByLabel('Username', { exact: true }).fill('demo');
+  await page.getByRole('button', { name: 'Enter workspace', exact: true }).click();
   await expect(page.locator('.connection')).toContainText('Connected');
   return { writes, errors };
 }
@@ -93,6 +99,8 @@ test('mouse selection, free text and keyboard focus/navigation preserve drafts w
   await page.locator('.settings-dialog > .n-card-header').click();
   await input.focus();
   await expect(menu).toBeVisible();
+  await expect(menu.getByText('/data', { exact: true })).toBeVisible();
+  await input.press('ArrowDown');
   await input.press('ArrowDown');
   await input.press('Enter');
   await expect(input).toHaveValue('/data/beta');
@@ -106,6 +114,70 @@ test('mouse selection, free text and keyboard focus/navigation preserve drafts w
   ).toBeEnabled();
   expect(state.writes).toEqual([]);
   expect(state.errors).toEqual([]);
+});
+test('incomplete directories and script files use separate suggestions and save only on request', async ({
+  page,
+}) => {
+  const state = await fixture(page);
+  await open(page);
+  const menu = page.locator('.n-auto-complete-menu');
+  const incomplete = page.locator('#setting-incomplete-dir');
+  await expect(incomplete).toBeDisabled();
+  await page.locator('[data-setting="incomplete-dir-enabled"]').getByRole('checkbox').check();
+  await incomplete.click();
+  await expect(menu.getByText('/incomplete', { exact: true })).toBeVisible();
+  await expect(menu.getByText('/scripts/done.sh')).toHaveCount(0);
+  await menu.getByText('/data/beta', { exact: true }).click();
+  await expect(incomplete).toHaveValue('/data/beta');
+  await expect(menu).toHaveCount(0);
+  const script = page.locator('#setting-script-torrent-done-filename');
+  await script.click();
+  await expect(menu.getByText('/data/beta')).toHaveCount(0);
+  await menu.getByText('/scripts/added.sh', { exact: true }).click();
+  await expect(script).toHaveValue('/scripts/added.sh');
+  await expect(
+    page.getByLabel('Transmission configuration directory (read-only)'),
+  ).not.toBeEditable();
+  expect(state.writes).toEqual([]);
+  await page.getByRole('button', { name: 'Save Transmission parameters' }).click();
+  await expect
+    .poll(() => state.writes)
+    .toEqual([
+      {
+        'incomplete-dir-enabled': true,
+        'incomplete-dir': '/data/beta',
+        'script-torrent-done-filename': '/scripts/added.sh',
+      },
+    ]);
+});
+test('directory dictionary appends distinct choices and supplies saved paths to the move dialog', async ({
+  page,
+}) => {
+  const state = await fixture(page);
+  await open(page);
+  await page.locator('.settings-dialog .n-tabs-tab').getByText('Folder dictionary').click();
+  const dictionary = page.getByRole('textbox', { name: 'Directory dictionary' });
+  await dictionary.fill('/custom path\n/data/alpha\n');
+  await page.locator('.directory-list .n-select').click();
+  const options = page.locator('.n-base-select-option');
+  await expect(options.filter({ hasText: '/data/alpha' })).toHaveClass(/--disabled/);
+  await options.filter({ hasText: '/data/beta' }).click();
+  await expect(dictionary).toHaveValue('/custom path\n/data/alpha\n/data/beta');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.n-message')).toContainText('Completed');
+  await page.locator('.settings-dialog .n-base-close').click();
+  await page.locator('[data-torrent-id="1"]').getByRole('checkbox').check();
+  await page
+    .locator('.toolbar')
+    .getByRole('button', { name: 'Change location', exact: true })
+    .click();
+  const directory = page.getByRole('textbox', { name: 'Download directory' });
+  await directory.click();
+  const menu = page.locator('.n-auto-complete-menu');
+  await expect(menu.getByText('/data/alpha')).toHaveCount(1);
+  await menu.getByText('/custom path').click();
+  await expect(directory).toHaveValue('/custom path');
+  expect(state.writes).toEqual([]);
 });
 const rgb = (css: string) =>
   css.startsWith('#')
