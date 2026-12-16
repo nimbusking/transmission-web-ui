@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { hasPreviewReplayHtml } from './session-helper';
 test('strict import refuses corrupt, unsupported and incomplete packages', async ({ page }) => {
+  test.skip(!hasPreviewReplayHtml(), 'Requires replay build (npm run test:diagnostics:replay)');
   await page.route('**/rpc', (route) => {
     const body = route.request().postDataJSON();
     return route.fulfill({
@@ -57,6 +59,7 @@ test('strict import refuses corrupt, unsupported and incomplete packages', async
 test('large list response marks capture incomplete and preserves live business state', async ({
   page,
 }) => {
+  test.skip(!hasPreviewReplayHtml(), 'Requires replay build (npm run test:diagnostics:replay)');
   const rows = Array.from({ length: 5000 }, (_, index) => ({
     id: index + 1,
     hashString: (index + 1).toString(16).padStart(40, '0'),

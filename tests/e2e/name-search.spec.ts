@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './session-helper';
 import type { Torrent } from '../../src/domain/types';
 
 const placeholder = 'Search names, separate keywords with spaces';
@@ -156,7 +156,7 @@ test('search resets page/checks, preserves detail and intersects existing naviga
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeDisabled();
   await expect(page.locator('.detail-pane')).toContainText('Alpha.1080p.Task 11');
   const tree = page.getByRole('tree', { name: 'Navigation', exact: true });
-  await tree.getByRole('button', { name: 'Paused 19', exact: true }).click();
+  await tree.getByRole('button', { name: 'Paused [19]', exact: true }).click();
   await expect(page.locator('.section-title')).toContainText('6 transfers');
   for (const name of [
     'Expand/collapse Data directories',
@@ -164,17 +164,17 @@ test('search resets page/checks, preserves detail and intersects existing naviga
     'Expand/collapse data',
   ])
     await tree.getByRole('button', { name, exact: true }).click();
-  await tree.getByRole('button', { name: 'a 6', exact: true }).click();
+  await tree.getByRole('button', { name: 'a [6]', exact: true }).click();
   await tree
     .getByRole('button', { name: 'Expand/collapse Server distribution', exact: true })
     .click();
-  await tree.getByRole('button', { name: 'tracker.local:8080 3', exact: true }).click();
+  await tree.getByRole('button', { name: 'tracker.local:8080 [3]', exact: true }).click();
   await expect(page.locator('.section-title')).toContainText('3 transfers');
   await input.clear();
   await expect(page.locator('.section-title')).toContainText('3 transfers');
   await input.fill('beta 2160');
   await expect(page.locator('.section-title')).toContainText('0 transfers');
-  await tree.getByRole('button', { name: 'All transfers 25', exact: true }).click();
+  await tree.getByRole('button', { name: 'All transfers [25]', exact: true }).click();
   await expect(input).toHaveValue('beta 2160');
   await expect(page.locator('.section-title')).toContainText('13 transfers');
   expect(

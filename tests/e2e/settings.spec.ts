@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './session-helper';
 async function mock(page: import('@playwright/test').Page, writes: any[]) {
   await page.route('**/rpc', async (route) => {
     const body = route.request().postDataJSON();

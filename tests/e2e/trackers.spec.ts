@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './session-helper';
 test('bulk Tracker preview is read-only; conflicts settle per task without overwriting external edits', async ({
   page,
 }) => {

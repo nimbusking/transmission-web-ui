@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, isPortOpen, test } from './session-helper';
 import { fixture } from '../fixtures/torrent.mjs';
 test('5000 tasks: renders, filters, sorts and preserves safe text', async ({ page, baseURL }) => {
   const errors: string[] = [];
@@ -45,8 +45,13 @@ test('5000 tasks: renders, filters, sorts and preserves safe text', async ({ pag
 });
 for (const port of [19091, 19092, 19093, 19095])
   test(`real daemon ${port}: static application connects`, async ({ page }) => {
+    test.skip(!(await isPortOpen(port)), `Real lab daemon on port ${port} is not running`);
     const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('pageerror', (e) => {
+      // WebKit reports this benign notice as a page error; tests/regression/helpers.ts treats it the same way.
+      if (e.message !== 'ResizeObserver loop completed with undelivered notifications.')
+        errors.push(e.message);
+    });
     await page.goto(`http://127.0.0.1:${port}/transmission/web/?lang=en`);
     await expect(page.locator('.connection')).toContainText('Connected');
     const name = `twui-browser-${port}-${randomUUID()}`,

@@ -38,6 +38,7 @@ Version 2.1.0 adds local browser diagnostics, manual JSON export, and scoped off
 | Area                     | Capabilities                                                                                                                                              |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Torrent management       | Add torrent files, URLs, and magnet links; start, pause, remove, verify, move, and manage queues                                                          |
+| Background cross-volume relocation (optional DSM package) | Pair with the optional `twui-helper` Synology DSM package to copy and switch torrents across volumes/USB in the background without blocking Transmission; see [the helper guide](docs/helper.md) (Chinese) |
 | Browsing                 | Status, directory, and label filters; multi-keyword name search; sorting, pagination, virtual tables, and configurable columns                            |
 | Details                  | Overview, files, Trackers, Peers, piece completion canvas, and live task state                                                                            |
 | Files                    | Search, sort, paginate, filter paths, and set wanted/skipped files and priorities                                                                         |
@@ -128,7 +129,9 @@ Prerequisites: Transmission is installed and running, its original Web UI is rea
 
 Use the **Release attachment**, which embeds the complete offline package. The same-named file in the source repository is a development entry point. Initial integration may briefly interrupt transfers during a service restart. No development runtime or replacement Transmission image is needed on the NAS.
 
-**Synology login page:** Starting with `2.0.0-installer.5`, the default `--login-page auto` uses DSM's system nginx for supported SynoCommunity 4.1.4-32 / 4.1.5-33 installations originally using port 9091 with authentication enabled. The browser entry stays on 9091 and RPC moves to 9093; existing credentials are retained. The installer manages upgrades and restores of this entry too. Docker does not receive this login proxy automatically. See the [integrated installer guide](docs/integrated-installer.md) for details (Chinese).
+**Synology login page and helper route:** Starting with `2.0.0-installer.5`, the default `--login-page auto` uses DSM's system nginx for supported SynoCommunity 4.1.4-32 / 4.1.5-33 installations originally using port 9091 with authentication enabled. The browser entry stays on 9091 and RPC moves to 9093; existing credentials are retained. Starting with `2.2.0`, the login entry template upgrades to v2 (adding the same-origin `/transmission/helper/` route); re-running the installer upgrades existing v1 entries automatically and rolls back to v1 on failure. Docker does not receive this login proxy automatically. See the [integrated installer guide](docs/integrated-installer.md) for details (Chinese).
+
+**Optional DSM background relocation package (SPK):** Starting with `2.2.0`, GitHub Releases also include `twui-helper-1.0.0-0001-x86_64.spk` and its `.sha256` checksum (DSM 7.0+ x86_64 with the integrated login entry only). To move large torrents across volumes or to USB drives without freezing Transmission, upgrade the integrated installer to 2.2.0 first, then install the SPK manually in Package Center and grant shared folder permissions; see [the helper guide](docs/helper.md) (Chinese).
 
 ### 2. Manual Docker / Compose integration
 
@@ -355,6 +358,8 @@ Detailed references below are currently maintained in Chinese. This English READ
 - [Deployment, upgrades, uninstall, and reverse proxy](docs/deployment.md)
 - [Integrated installer options and restore](docs/integrated-installer.md)
 - [Synology packages and containers](docs/synology.md)
+- [Synology helper service and background relocation](docs/helper.md)
+- [Release 2.2.0 notes](docs/release-2.2.0.md)
 - [Migration and storage semantics](docs/migration.md)
 - [Architecture](docs/architecture.md) · [Theme design](docs/theme-design.md)
 - [Testing and reproduction](docs/validation.md) · [Validation evidence](docs/validation-evidence/README.md)

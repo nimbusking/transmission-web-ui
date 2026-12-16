@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './session-helper';
 import { defaultSettings } from '../../src/domain/torrents';
 
 const themes = {
@@ -177,6 +177,12 @@ for (const mode of ['light', 'dark'] as const)
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(width);
         const toggle = page.locator('.color-mode-toggle');
+        if (width === 390) {
+          // Below 768px the sidebar footer is only shown inside the open navigation drawer.
+          await expect(toggle).toBeHidden();
+          await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+          await expect(toggle).toBeVisible();
+        }
         const toggleBox = (await toggle.boundingBox())!;
         const footerBox = (await page.locator('.sidebar-bottom').boundingBox())!;
         expect(footerBox.x).toBeLessThan(60);
@@ -189,7 +195,6 @@ for (const mode of ['light', 'dark'] as const)
         expect(statusBox.y + statusBox.height).toBe(800);
         expect(toggleBox.y + toggleBox.height).toBeLessThanOrEqual(statusBox.y);
         if (width === 390) {
-          await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
           await expect(page.locator('.sidebar')).toBeVisible();
           await page.locator('.navigation-scrim').click({ position: { x: 350, y: 10 } });
           await expect(page.locator('.sidebar')).toBeHidden();

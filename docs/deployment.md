@@ -2,6 +2,15 @@
 
 发布物是完整预编译静态资源。安装主机已有 Transmission 即可，不需要 Node.js、npm、Python、编译器或外部 CDN。开发验证环境才使用这些工具和 Docker。
 
+## 部署方式对比
+
+| 部署方式 | Web UI 页面提供方式 | 页面内登录 | 是否支持旁路服务（后台跨卷迁移） | 说明 |
+| --- | --- | --- | --- | --- |
+| **DSM 整合安装器（登录入口模式，模板 v2）** | DSM 系统 nginx（9091）代理静态资源、RPC（9093）与 `/transmission/helper/`（9095） | 支持 | **支持**（需 DSM 7.0+ x86_64 并手动安装 `twui-helper` SPK） | 唯一提供同源 `/transmission/helper/` 路由的受管模式；旧版 v1 重新运行安装器自动升级为 v2，失败回滚 |
+| **DSM SynoCommunity 仅 XDG 接入（`--login-page off`）** | Transmission daemon 直接提供静态资源 | 浏览器先弹 Basic 认证框 | **不支持** | 无登录入口 nginx，前端探测 helper 返回 404，保持原生移动（含 D12 保护） |
+| **Docker / Container Manager** | 容器内 Transmission 提供静态资源 | 视用户自建反向代理而定 | **不支持** | 不自动配置登录代理，也不支持 `twui-helper` 套件 |
+| **普通 Linux 服务 / 自定义反代** | daemon 或自建反向代理 | 视反代配置而定 | **不支持** | `twui-helper` 仅针对群晖 DSM 7 套件打包 |
+
 ## 离线安装
 
 将对应版本的 `install.sh`、`transmission-web-ui-<version>.tar.gz` 与外层 `.sha256` 放到目标主机，先校验下载摘要。示例版本仅用于说明：
@@ -71,6 +80,8 @@ sh install.sh --prefix /absolute/persistent/path/transmission-web-ui --uninstall
 Transmission 直接提供的 HTML 也受 Basic 认证保护；仅替换静态文件不能消除网页加载前的浏览器认证弹窗。`release/login-nginx.conf` 提供公开静态页面，仅将精确的 `/transmission/rpc` 转发给仍开启密码认证的 Transmission，并隐藏 `WWW-Authenticate` 响应头，让错误密码在页面内显示。401、409 和会话头保持原样，不缓存 RPC，也不重试有副作用的请求。
 
 从 `2.0.0-installer.5` 起，单文件安装器已整合此入口。针对已核对的 SynoCommunity 4.1.4-32 / 4.1.5-33、原端口9091和启用密码认证的DSM，默认 `--login-page auto` 使用系统nginx接管9091，将RPC移到9093；不额外安装nginx。`--login-page on` 显式要求支持，`off` 为尚未配置入口的设备保留浏览器原认证。已有独立修复入口会自动迁移，升级时同步更新 `/usr/local/share/transmission-web-ui-login/web`，无需再次执行独立脚本。RPC密码及访问限制保留。不含登录页的旧发布包会在切换前被拒绝。
+
+从 `2.2.0` 起，登录入口 nginx 模板升级为 **v2**，在原有静态资源与 `/transmission/rpc` 路由基础上新增 `location /transmission/helper/` 转发至 `127.0.0.1:9095`。安装器同时内置 v1 与 v2 两份受管模板：首次安装直接写入 v2；已使用旧版 v1 模板的实例重新运行新版安装器时，会在同一事务中备份 v1、写入 v2、`nginx -t` 并 reload，验证网页 200、RPC 401 且 `/transmission/helper/v1/health` 返回 200 或 502（不能是 404）；任一步失败会自动恢复 v1 并 reload。`--restore` 同样兼容 v1/v2 备份与 2.1.x 历史备份。注意：**helper 同源路由仅在登录入口部署中可用**；未安装 `twui-helper` SPK 时该路由返回 502，前端显示“未安装”且不影响网页和 RPC，详见[群晖旁路服务与后台迁移](helper.md)。
 
 执行前检查原服务认证、备用端口、管理标记和nginx配置。登录资源快照纳入安装器同一备份，失败恢复及 `--restore <本次备份目录>` 同时处理Web资源和登录入口：首次接入恢复回原9091认证入口；已有入口升级恢复旧登录资源并保留9091/9093布局。原独立修复脚本仅用于尚未迁入一体化安装器的旧修复包。强制终止或断电需手动执行一体化安装器给出的恢复命令。DSM升级后配置保留尚未验证。
 

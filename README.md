@@ -38,6 +38,7 @@
 | 功能         | 说明                                                                                                                            |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | 任务管理     | 添加种子文件、URL、磁力链接；启动、暂停、移除、重新校验、移动目录及队列操作                                                     |
+| 后台跨卷迁移（可选 DSM 套件） | 配合可选伴随套件 `twui-helper` 在后台跨存储卷/USB 复制并切换任务，迁移期间 Transmission 不阻塞，详见[后台迁移指南](docs/helper.md) |
 | 列表与检索   | 状态、目录和标签筛选；名称多关键词搜索；排序、分页、虚拟表格及列显隐/顺序/宽度设置                                              |
 | 任务详情     | 概览、文件、Tracker、Peer；分块完成情况画布及实时任务状态                                                                       |
 | 文件管理     | 文件搜索、排序、分页；设置下载/跳过与优先级，按文件路径筛选                                                                     |
@@ -128,7 +129,9 @@ Transmission 3.00 使用旧版 Tracker 编辑方式；4.x 支持 `trackerList` �
 
 请下载 **Release 附件**：它内嵌完整离线包；源码仓库内同名文件是开发入口，不是离线交付包。首次接入可能重启服务，传输会短暂暂停；已受管理的纯 UI 升级及对应恢复只切换静态资源，不重启 Transmission。无需在 NAS 安装开发运行时，也无需替换现有 Transmission 镜像。
 
-**群晖登录页：** 从 `2.0.0-installer.5` 起，支持的 SynoCommunity 4.1.4-32 / 4.1.5-33 环境在原端口为 9091 且启用认证时，默认 `--login-page auto` 使用 DSM 系统 nginx 提供网页登录入口，原 RPC 调整至 9093，保留账号密码。已有入口的升级与恢复由同一安装器管理。Docker 不自动配置该登录代理。参数和恢复机制见[一体化安装器](docs/integrated-installer.md)。
+**群晖登录页与旁路服务：** 从 `2.0.0-installer.5` 起，支持的 SynoCommunity 4.1.4-32 / 4.1.5-33 环境在原端口为 9091 且启用认证时，默认 `--login-page auto` 使用 DSM 系统 nginx 提供网页登录入口，原 RPC 调整至 9093，保留账号密码。2.2.0 起登录入口模板升级为 v2（增加 `/transmission/helper/` 同源路由），旧版 v1 入口重新运行安装器即可自动升级、失败自动回滚。已有入口的升级与恢复由同一安装器管理。Docker 不自动配置该登录代理。参数和恢复机制见[一体化安装器](docs/integrated-installer.md)。
+
+**可选 DSM 后台迁移套件（SPK）：** 从 2.2.0 起，GitHub Release 额外附带 `twui-helper-1.0.0-0001-x86_64.spk` 及其 `.sha256` 校验文件（仅限 DSM 7.0+ x86_64 与登录入口部署）。如需在不阻塞 Transmission 的前提下跨卷或向 USB 盘迁移大文件，请先升级至 2.2.0 整合安装器，再在套件中心手动安装该 SPK 并授予共享文件夹权限，详见[群晖旁路服务与后台迁移](docs/helper.md)。
 
 ### 2. Docker / Compose 手动接入
 
@@ -355,6 +358,8 @@ npm run package:nas -- --version 2.1.3-status.2
 - [安装、升级、卸载与反向代理](docs/deployment.md)
 - [一体化安装器参数与恢复](docs/integrated-installer.md)
 - [群晖套件与容器接入](docs/synology.md)
+- [群晖旁路服务与后台迁移（twui-helper）](docs/helper.md)
+- [2.2.0 发行说明](docs/release-2.2.0.md)
 - [配置迁移与存储语义](docs/migration.md)
 - [架构详解](docs/architecture.md) · [主题设计](docs/theme-design.md)
 - [测试与复现](docs/validation.md) · [验证证据](docs/validation-evidence/README.md)

@@ -10,6 +10,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const MIN_FREE_GIB = 20;
 const PULL_TIMEOUT_MS = 20 * 60 * 1000;
 const DEFAULT_MIN_NODE_MAJOR = 20;
+const MIN_GO_VERSION = '1.22';
 
 function parseArgs(argv) {
   const options = {
@@ -243,7 +244,7 @@ function checkSelinux(dockerRootDir) {
 
 function collectTargetPorts() {
   const ports = new Set([4199]);
-  for (let p = 19086; p <= 19098; p++) {
+  for (let p = 19085; p <= 19098; p++) {
     ports.add(p);
   }
   const matrix = loadMatrix();
@@ -402,7 +403,7 @@ async function checkPorts(dockerAvailable, allowRunningLab) {
     id: 'ports',
     name: '端口占用',
     status: 'pass',
-    detail: `全部 ${targetPorts.length} 个目标端口（含矩阵端口、19086–19098、4199）均未被占用`,
+    detail: `全部 ${targetPorts.length} 个目标端口（含矩阵端口、19085–19098、4199）均未被占用`,
     hint: null,
     meta: {
       checkedPorts: targetPorts,
@@ -640,6 +641,48 @@ function checkNodeVersion() {
   };
 }
 
+function checkGoVersion() {
+  const res = runCmd('go', ['version'], { timeout: 10000 });
+  if (!res.ok) {
+    const reason = (res.stderr || res.error?.message || 'go 不可执行').trim();
+    return {
+      id: 'go',
+      name: 'Go 工具链',
+      status: 'fail',
+      detail: `go 不可用: ${reason}`,
+      hint: `请安装 Go >= ${MIN_GO_VERSION} 并确认 go 在 PATH 中可执行（旁路服务构建与测试需要 Go >= ${MIN_GO_VERSION}）。`,
+      meta: { current: null, requirement: `>=${MIN_GO_VERSION}` },
+    };
+  }
+
+  const raw = res.stdout.trim();
+  const match = /\bgo(\d+\.\d+(?:\.\d+)?)\b/.exec(raw);
+  if (!match) {
+    return {
+      id: 'go',
+      name: 'Go 工具链',
+      status: 'fail',
+      detail: `无法解析 go version 输出: ${raw}`,
+      hint: `请确认安装的 Go 版本 >= ${MIN_GO_VERSION}。`,
+      meta: { current: raw, requirement: `>=${MIN_GO_VERSION}` },
+    };
+  }
+
+  const current = match[1];
+  const requirement = `>=${MIN_GO_VERSION}`;
+  const ok = satisfiesEngineRange(current, requirement);
+  return {
+    id: 'go',
+    name: 'Go 工具链',
+    status: ok ? 'pass' : 'fail',
+    detail: `当前 Go ${current}（要求 ${requirement}）`,
+    hint: ok
+      ? null
+      : `当前 Go 版本 ${current} 低于要求，请升级 Go 至 ${requirement}（旁路服务构建与测试需要 Go >= ${MIN_GO_VERSION}）。`,
+    meta: { current, requirement, raw },
+  };
+}
+
 function checkOpenspec() {
   const res = runCmd('openspec', ['--version'], {
     timeout: 10000,
@@ -694,6 +737,7 @@ async function main() {
     await checkPorts(dockerAvailable, options.allowRunningLab),
     checkImages(dockerAvailable, options.pull),
     checkNodeVersion(),
+    checkGoVersion(),
     checkOpenspec(),
   ];
 

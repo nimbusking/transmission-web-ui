@@ -11,6 +11,7 @@ const AUTH = `Basic ${Buffer.from(`${USER}:${PASS}`).toString('base64')}`;
 const ROOT_A = '/srv/twui-a';
 const ROOT_B = '/srv/twui-b';
 const REPORT_PATH = path.join(process.cwd(), '.lab', 'helper-lab', 'REPORT.md');
+const JSON_REPORT_PATH = path.join(process.cwd(), '.lab', 'helper-lab', 'results.json');
 
 function parseArgs(argv) {
   const opts = {
@@ -859,6 +860,7 @@ async function main() {
       `phase=${offlineFinal?.phase}, restartEvent=${hasRestartEvent}, dir=${tOffline.downloadDir}, percentDone=${tOffline.percentDone}`,
     );
   } finally {
+    const finishedAt = new Date().toISOString();
     const report = buildReport({
       startedAt,
       baseUrl: opts.baseUrl,
@@ -872,9 +874,38 @@ async function main() {
       nativeLatency,
       nativeTotalMs,
     });
+    const passCount = checks.filter((c) => c.status === 'PASS').length;
+    const failCount = checks.filter((c) => c.status === 'FAIL').length;
+    const infoCount = checks.filter((c) => c.status === 'INFO').length;
+    const jsonReport = {
+      startedAt,
+      finishedAt,
+      baseUrl: opts.baseUrl,
+      nativeMib: opts.nativeMib,
+      helper: helperInfo,
+      uid: uidInfo,
+      roots: rootDiags,
+      summary: {
+        total: checks.length,
+        pass: passCount,
+        fail: failCount,
+        info: infoCount,
+      },
+      checks,
+      latency: {
+        helper: helperLatency
+          ? { ...helperLatency, totalMs: Math.round(helperTotalMs), sizeMib: 151 }
+          : null,
+        native: nativeLatency
+          ? { ...nativeLatency, totalMs: Math.round(nativeTotalMs), sizeMib: opts.nativeMib }
+          : null,
+      },
+    };
     await mkdir(path.dirname(REPORT_PATH), { recursive: true });
     await writeFile(REPORT_PATH, report, 'utf8');
+    await writeFile(JSON_REPORT_PATH, `${JSON.stringify(jsonReport, null, 2)}\n`, 'utf8');
     console.log(`\n报告已写入：${REPORT_PATH}`);
+    console.log(`结构化结果已写入：${JSON_REPORT_PATH}`);
 
     if (opts.down) {
       console.log('正在清理 helper lab 环境...');

@@ -1,11 +1,16 @@
 import { diagnosticCpuSpans } from '../helpers/diagnostic-profile';
 import { test, expect } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
+import { hasPreviewReplayHtml } from './session-helper';
 test('5000 tasks diagnostics overhead and bounded enhanced memory', async ({
   page,
   browserName,
 }) => {
   test.skip(browserName !== 'chromium', 'Fixed Chromium CDP measurements');
+  test.skip(
+    !hasPreviewReplayHtml(),
+    'Requires replay build (npm run test:diagnostics:performance)',
+  );
   test.setTimeout(300000);
   const rows = Array.from({ length: 5000 }, (_, index) => ({
     id: index + 1,

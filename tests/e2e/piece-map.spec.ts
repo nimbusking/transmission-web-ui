@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './session-helper';
 test.use({ deviceScaleFactor: 2 });
 async function fixture(page: Page, count = 4096, totalSize = 67108864, bits?: Buffer) {
   const data = bits ?? Buffer.alloc(Math.ceil(count / 8));

@@ -1,4 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from './session-helper';
+const { version } = JSON.parse(
+  readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+);
 async function fixture(page: Page) {
   const state = {
     download: 4096 as number | undefined,
@@ -69,7 +73,7 @@ test('authoritative speed/space values, zero, unknown, disk failure/recovery, of
   await expect(bar.locator('.statusbar-space')).toContainText('1.0 GB');
   await expect(bar.locator('.statusbar-space')).toHaveAttribute('title', /\/data\/default/);
   await expect(page.locator('.topbar .connection,.topbar .speed,.sidebar-caption')).toHaveCount(0);
-  await expect(bar).toContainText('Transmission Web UI 2.0.0');
+  await expect(bar).toContainText(`Transmission Web UI ${version}`);
   state.download = 0;
   state.upload = 0;
   state.space = 0;

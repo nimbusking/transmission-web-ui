@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './session-helper';
 async function mock(page: Page, version = '4.1.4') {
   const row: any = {
     id: 1,

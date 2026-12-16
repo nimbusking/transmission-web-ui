@@ -1,11 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { offlineReplay } from '../helpers/diagnostics';
+import { hasPreviewReplayHtml } from './session-helper';
 
 for (const scenario of ['cancel', 'generation', 'mixed']) {
   test(`replay preserves concurrency and identities: ${scenario}`, async ({
     page,
     browser,
   }, info) => {
+    test.skip(!hasPreviewReplayHtml(), 'Requires replay build (npm run test:diagnostics:replay)');
     let armed = false;
     let delayed = false;
     let reconnect = false;

@@ -5,7 +5,7 @@
 ## 0. 门禁
 
 - [x] 0.1 用户审批本提案，并对 Q1–Q5 给出明确结论（版本号、删除源文件的默认值、原生保护是否纳入、SPK 交付方式、架构范围）。2026-12-16 用户批准，Q1–Q5 全部采用建议：2.2.0 / helper 1.0.0 / API v1；默认删除源文件；纳入原生最小保护；SPK 独立附件手动安装；只发布 x86_64。
-- [ ] 0.2 从 main 创建 `feat/relocation-helper`，迁入 PoC 的 `helper/` 与 `packaging/spk/`（保留提交来源说明），确认 `go test -race ./...` 通过后作为基线。
+- [x] 0.2 从 main 创建 `feat/relocation-helper`，迁入 PoC 的 `helper/` 与 `packaging/spk/`（保留提交来源说明），确认 `go test -race ./...` 通过后作为基线。
 
 ## 1. 旁路服务核心（helper/）
 
@@ -55,14 +55,14 @@
 
 ## 6. 回归集成
 
-- [ ] 6.1 `scripts/regress.mjs` 纳入 Go 测试、SPK 脚本测试、helper lab 与 e2e、安装器 v1→v2 测试，报告中增加对应字段。（V15）
-- [ ] 6.2 `npm run check`、`spec:validate`，以及 `openspec validate add-synology-relocation-helper --strict` 全部通过。
+- [x] 6.1 `scripts/regress.mjs` 纳入 Go 测试、SPK 脚本测试、helper lab 与 e2e、安装器 v1→v2 测试，报告中增加对应字段。（V15）
+- [x] 6.2 `npm run check`、`spec:validate`，以及 `openspec validate add-synology-relocation-helper --strict` 全部通过。
 
 ## 7. 文档与版本
 
-- [ ] 7.1 新增 `docs/helper.md`：安装、共享文件夹授权、配置、升级、卸载、残留暂存清理、排障，以及 NAS 验收清单。
-- [ ] 7.2 更新中英文 README、`docs/synology.md`、`docs/deployment.md`、`docs/integrated-installer.md`。
-- [ ] 7.3 `package.json` 版本改为 2.2.0（以 Q1 结论为准）。
+- [x] 7.1 新增 `docs/helper.md`：安装、共享文件夹授权、配置、升级、卸载、残留暂存清理、排障，以及 NAS 验收清单。
+- [x] 7.2 更新中英文 README、`docs/synology.md`、`docs/deployment.md`、`docs/integrated-installer.md`。
+- [x] 7.3 `package.json` 版本改为 2.2.0（以 Q1 结论为准）。
 
 ## 8. 监督复核（Claude）
 

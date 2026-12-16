@@ -26,6 +26,43 @@ function run(command, args, cwd = root) {
     throw new Error(`${command} 执行失败（${result.status ?? result.signal}）`);
 }
 
+async function resolveHelperVersion() {
+  const src = await readFile(path.join(root, 'helper', 'config.go'), 'utf8');
+  const match = /^\s*version\s*=\s*"([^"]+)"/m.exec(src);
+  if (!match?.[1]) throw new Error('无法从 helper/config.go 解析 version 常量');
+  return match[1];
+}
+
+async function findMatchingSpk(helperVersion) {
+  const spkDistDir = path.join(root, 'packaging', 'spk', 'dist');
+  let entries;
+  try {
+    entries = await readdir(spkDistDir);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  const escaped = helperVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`^twui-helper-${escaped}(?:-[0-9]+)?-x86_64\\.spk$`);
+  const matches = entries.filter((name) => pattern.test(name)).sort();
+  if (matches.length !== 1) return null;
+  const spkName = matches[0];
+  if (!entries.includes(`${spkName}.sha256`)) return null;
+  return spkName;
+}
+
+async function ensureHelperSpk() {
+  const helperVersion = await resolveHelperVersion();
+  // Always rebuild: build.sh is reproducible, and reusing a same-version SPK could ship stale helper code.
+  run('sh', ['packaging/spk/build.sh']);
+  const spkName = await findMatchingSpk(helperVersion);
+  if (!spkName)
+    throw new Error(
+      `执行 packaging/spk/build.sh 后未找到唯一匹配 helper ${helperVersion} 的 SPK 产物`,
+    );
+  return spkName;
+}
+
 try {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
@@ -62,11 +99,13 @@ try {
   run('npm', ['test']);
   run('npm', ['run', 'test:installer']);
   run('npm', ['run', 'build']);
+  const spkName = await ensureHelperSpk();
   run(process.execPath, ['scripts/release.mjs', '--version', version, '--output-dir', directory]);
   for (const name of [
     `transmission-web-ui-${version}.tar.gz`,
     'transmission-web-ui.tar.gz',
     'install-transmission-web-ui.sh',
+    spkName,
   ]) {
     const data = await readFile(path.join(directory, name));
     const expected = `${createHash('sha256').update(data).digest('hex')}  ${name}\n`;

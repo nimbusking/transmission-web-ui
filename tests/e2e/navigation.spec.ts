@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './session-helper';
 test('tree filters, counters, expansion persistence and statistics', async ({ page }) => {
   const rows = [
     {
@@ -73,7 +73,7 @@ test('tree filters, counters, expansion persistence and statistics', async ({ pa
   await expect(
     tree
       .getByRole('treeitem')
-      .filter({ has: page.getByRole('button', { name: 'All transfers 3', exact: true }) }),
+      .filter({ has: page.getByRole('button', { name: 'All transfers [3]', exact: true }) }),
   ).toHaveAttribute('aria-expanded', 'true');
   for (const name of ['Server distribution', 'Data directories', 'Statistics']) {
     await expect(
@@ -83,14 +83,14 @@ test('tree filters, counters, expansion persistence and statistics', async ({ pa
   await tree
     .getByRole('button', { name: 'Expand/collapse Server distribution', exact: true })
     .click();
-  await tree.getByRole('button', { name: 'tracker.local:8080 1', exact: true }).click();
+  await tree.getByRole('button', { name: 'tracker.local:8080 [1]', exact: true }).click();
   await expect(page.locator('[data-torrent-id]')).toHaveCount(1);
-  await tree.getByRole('button', { name: /^All transfers 3$/ }).click();
+  await tree.getByRole('button', { name: /^All transfers \[3\]$/ }).click();
   await expect(page.locator('[data-torrent-id]')).toHaveCount(3);
   await tree.getByRole('button', { name: 'Expand/collapse Data directories', exact: true }).click();
   await tree.getByRole('button', { name: 'Expand/collapse /', exact: true }).click();
   await tree.getByRole('button', { name: 'Expand/collapse data', exact: true }).click();
-  await tree.getByRole('button', { name: 'a 2', exact: true }).click();
+  await tree.getByRole('button', { name: 'a [2]', exact: true }).click();
   await expect(page.locator('[data-torrent-id]')).toHaveCount(2);
   await tree.getByRole('button', { name: 'Expand/collapse Statistics', exact: true }).click();
   await tree.getByRole('button', { name: 'Expand/collapse Cumulative', exact: true }).click();

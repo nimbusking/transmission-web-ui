@@ -549,10 +549,224 @@ function renderNasAcceptanceSection(nasAcceptance, nasAboutScreenshot) {
   return lines;
 }
 
+function parseHelperE2eResults(e2eJson) {
+  if (!e2eJson || !Array.isArray(e2eJson.suites)) {
+    return { present: false, tests: [], passed: 0, failed: 0, skipped: 0 };
+  }
+  const tests = [];
+  function walk(suite, prefix) {
+    const title = String(suite.title ?? '').trim();
+    const nextPrefix = title && !title.endsWith('.spec.ts') ? [...prefix, title] : prefix;
+    if (Array.isArray(suite.specs)) {
+      for (const spec of suite.specs) {
+        const specTitle = [...nextPrefix, String(spec.title ?? '').trim()]
+          .filter(Boolean)
+          .join(' › ');
+        for (const t of spec.tests ?? []) {
+          const results = Array.isArray(t.results) ? t.results : [];
+          const last = results[results.length - 1] ?? null;
+          const durationMs = results.reduce((sum, r) => sum + (Number(r?.duration) || 0), 0);
+          let status = 'FAIL';
+          if (t.status === 'skipped' || last?.status === 'skipped') {
+            status = 'SKIP';
+          } else if (t.status === 'expected' || t.status === 'flaky') {
+            status = 'PASS';
+          }
+          tests.push({
+            title: specTitle,
+            status,
+            durationMs,
+          });
+        }
+      }
+    }
+    if (Array.isArray(suite.suites)) {
+      for (const child of suite.suites) {
+        walk(child, nextPrefix);
+      }
+    }
+  }
+  for (const suite of e2eJson.suites) {
+    walk(suite, []);
+  }
+  return {
+    present: true,
+    tests,
+    passed: tests.filter((t) => t.status === 'PASS').length,
+    failed: tests.filter((t) => t.status === 'FAIL').length,
+    skipped: tests.filter((t) => t.status === 'SKIP').length,
+  };
+}
+
+function formatStepSummaryStatus(step) {
+  if (!step) return '未运行';
+  if (step.status === 'pass') return 'PASS';
+  if (step.status === 'fail') return 'FAIL';
+  if (step.status === 'skipped') {
+    return step.reason ? `SKIP（${mdCell(step.reason)}）` : 'SKIP';
+  }
+  return mdCell(String(step.status));
+}
+
+function renderHelperSection({ results, stepMap, helperLabResults, helperE2eParsed }) {
+  const lines = [];
+  const goStep = stepMap.get('S0:helper:go');
+  const spkStep = stepMap.get('S0:spk:test');
+  const labStep = stepMap.get('HELPER:helper:lab');
+  const helperMeta = results.helper ?? null;
+  const helperPkg = results.package?.helper ?? null;
+
+  if (
+    !goStep &&
+    !spkStep &&
+    !labStep &&
+    !helperMeta &&
+    !helperLabResults &&
+    !helperE2eParsed.present
+  ) {
+    lines.push('未运行');
+    return lines;
+  }
+
+  lines.push('### 6.1 旁路服务测试概览');
+  lines.push('');
+  lines.push('| 项目 | 结果 | 耗时 | 日志 |');
+  lines.push('| --- | --- | --- | --- |');
+  for (const [label, step] of [
+    ['Go 单元测试与静态检查（`S0/helper:go`）', goStep],
+    ['SPK 打包与生命周期脚本测试（`S0/spk:test`）', spkStep],
+    ['Helper Lab 集成与浏览器 E2E（`HELPER/helper:lab`）', labStep],
+  ]) {
+    const statusText = formatStepSummaryStatus(step);
+    const dur = step ? formatDuration(step.durationMs) : '-';
+    const logCell = step?.log ? `\`${mdCell(step.log)}\`` : '-';
+    lines.push(`| ${label} | ${statusText} | ${dur} | ${logCell} |`);
+  }
+  lines.push('');
+
+  if (helperMeta?.substeps) {
+    const s = helperMeta.substeps;
+    const fmt = (v) => (v ? String(v).toUpperCase() : '未运行');
+    lines.push(
+      `- \`helper:lab\` 子步骤：\`lab:helper:up\`=${fmt(s.up)}，\`test:helper:lab\`=${fmt(s.lab)}，\`test:e2e:helper\`=${fmt(s.e2e)}，\`lab:helper:down\`=${fmt(s.down)}`,
+    );
+  }
+  if (helperPkg) {
+    lines.push(
+      `- 套件元数据：\`${mdCell(helperPkg.package)}\` v${mdCell(helperPkg.version)}（API v${mdCell(helperPkg.api)}，${mdCell(helperPkg.arch)}，${mdCell(helperPkg.os_min)}），产物 \`${mdCell(helperPkg.file)}\``,
+    );
+  }
+  if (helperMeta?.substeps || helperPkg) {
+    lines.push('');
+  }
+
+  lines.push('### 6.2 Helper Lab 检查项（11 项）');
+  lines.push('');
+  if (
+    !helperLabResults ||
+    !Array.isArray(helperLabResults.checks) ||
+    helperLabResults.checks.length === 0
+  ) {
+    lines.push('未运行');
+    lines.push('');
+  } else {
+    const hInfo = helperLabResults.helper
+      ? `${helperLabResults.helper.service} ${helperLabResults.helper.version} (API v${helperLabResults.helper.api})`
+      : 'unknown';
+    const uidText = helperLabResults.uid
+      ? `daemon=${helperLabResults.uid.daemon}, helper=${helperLabResults.uid.helper}`
+      : 'unknown';
+    const rootsText =
+      Array.isArray(helperLabResults.roots) && helperLabResults.roots.length > 0
+        ? helperLabResults.roots
+            .map(
+              (r) =>
+                `\`${mdCell(r.path)}\` (${mdCell(r.fs_type || 'unknown')}, ok=${Boolean(r.ok)})`,
+            )
+            .join('；')
+        : 'unknown';
+    const sum = helperLabResults.summary ?? {
+      total: helperLabResults.checks.length,
+      pass: helperLabResults.checks.filter((c) => c.status === 'PASS').length,
+      fail: helperLabResults.checks.filter((c) => c.status === 'FAIL').length,
+      info: helperLabResults.checks.filter((c) => c.status === 'INFO').length,
+    };
+    lines.push(`- Helper 版本：${mdCell(hInfo)} · 进程 UID/GID：${mdCell(uidText)}`);
+    lines.push(`- 根目录文件系统：${rootsText}`);
+    lines.push(
+      `- 汇总：${sum.pass} PASS / ${sum.fail} FAIL / ${sum.info} INFO（共 ${sum.total} 项）`,
+    );
+    lines.push('');
+    lines.push('| # | 检查项 | 结果 | 详情 |');
+    lines.push('| --- | --- | --- | --- |');
+    helperLabResults.checks.forEach((c, idx) => {
+      lines.push(
+        `| ${idx + 1} | ${mdCell(c.name)} | **${mdCell(c.status)}** | ${mdCell(c.detail || '')} |`,
+      );
+    });
+    lines.push('');
+  }
+
+  lines.push('### 6.3 RPC 延迟与原生对照数据');
+  lines.push('');
+  const hLat = helperLabResults?.latency?.helper ?? null;
+  const nLat = helperLabResults?.latency?.native ?? null;
+  if (!hLat && !nLat) {
+    lines.push('未运行');
+    lines.push('');
+  } else {
+    lines.push(
+      '| 组别 | 数据量与设置 | 采样数 | 错误数 | Median (ms) | P95 (ms) | Max (ms) | 总耗时 (ms) | 判定 |',
+    );
+    lines.push('| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |');
+    if (hLat) {
+      const verdict = hLat.maxMs < 2000 && hLat.errors === 0 ? 'PASS (< 2000 ms)' : 'FAIL';
+      lines.push(
+        `| 后台迁移（helper, V07） | ${hLat.sizeMib ?? 151} MiB（多文件 91 MiB + 单文件 60 MiB），\`limit_mbps=30\`，\`verify=true\` | ${hLat.samples} | ${hLat.errors} | ${hLat.medianMs} | ${hLat.p95Ms} | ${hLat.maxMs} | ${hLat.totalMs ?? '-'} | ${verdict} |`,
+      );
+    }
+    if (nLat) {
+      lines.push(
+        `| 原生移动（\`move:true\`） | ${nLat.sizeMib ?? helperLabResults?.nativeMib ?? 120} MiB 单文件至 tmpfs（\`/srv/twui-b\`） | ${nLat.samples} | ${nLat.errors} | ${nLat.medianMs} | ${nLat.p95Ms} | ${nLat.maxMs} | ${nLat.totalMs ?? '-'} | 仅记录数据（不判 FAIL） |`,
+      );
+    }
+    lines.push('');
+  }
+
+  lines.push('### 6.4 Helper 浏览器 E2E（`test:e2e:helper`）');
+  lines.push('');
+  if (!helperE2eParsed.present) {
+    if (helperMeta?.substeps?.e2e && helperMeta.substeps.e2e !== 'skipped') {
+      lines.push(
+        `结果：**${String(helperMeta.substeps.e2e).toUpperCase()}**（未找到 JSON 明细文件）`,
+      );
+    } else {
+      lines.push('未运行');
+    }
+    lines.push('');
+  } else {
+    lines.push(
+      `- 汇总：${helperE2eParsed.passed} PASS / ${helperE2eParsed.failed} FAIL / ${helperE2eParsed.skipped} SKIP（共 ${helperE2eParsed.tests.length} 项）`,
+    );
+    lines.push('');
+    lines.push('| 用例 | 结果 | 耗时 |');
+    lines.push('| --- | --- | --- |');
+    for (const t of helperE2eParsed.tests) {
+      const sym = t.status === 'PASS' ? '✓' : t.status === 'FAIL' ? '✗' : '跳过';
+      lines.push(`| ${mdCell(t.title)} | ${sym} | ${formatDuration(t.durationMs)} |`);
+    }
+    lines.push('');
+  }
+
+  return lines;
+}
+
 function buildReport({
   results,
   browserParsed,
   protocolDir,
+  helperLabResults,
+  helperE2eParsed,
   nasSimulation,
   nasAcceptance,
   nasAboutScreenshot,
@@ -807,8 +1021,20 @@ function buildReport({
   }
   lines.push('');
 
-  // 6. 包
-  lines.push('## 6. 包');
+  // 6. 旁路服务
+  lines.push('## 6. 旁路服务');
+  lines.push('');
+  lines.push(
+    ...renderHelperSection({
+      results,
+      stepMap,
+      helperLabResults,
+      helperE2eParsed,
+    }),
+  );
+
+  // 7. 包
+  lines.push('## 7. 包');
   lines.push('');
   const pkgMeta = results.package;
   if (!pkgMeta) {
@@ -822,6 +1048,11 @@ function buildReport({
     lines.push(
       `- 归档包：\`${mdCell(pkgMeta.archive?.file || `transmission-web-ui-${version}.tar.gz`)}\` — SHA256 \`${mdCell(pkgMeta.archive?.sha256 || '-')}\``,
     );
+    if (pkgMeta.helper) {
+      lines.push(
+        `- 旁路服务 SPK：\`${mdCell(pkgMeta.helper.file)}\`（${mdCell(pkgMeta.helper.package || 'twui-helper')} v${mdCell(pkgMeta.helper.version || '-')} / API v${mdCell(pkgMeta.helper.api ?? '-')} / ${mdCell(pkgMeta.helper.arch || '-')}） — SHA256 \`${mdCell(pkgMeta.helper.sha256 || '-')}\``,
+      );
+    }
     lines.push(
       `- 校验结果：\`manifest.json\` 版本 \`${mdCell(pkgMeta.manifestVersion || '-')}\`，\`diagnostics-manifest.json\` commit \`${mdCell(pkgMeta.diagnosticsCommit || '-')}\``,
     );
@@ -833,8 +1064,8 @@ function buildReport({
   }
   lines.push('');
 
-  // 7. NAS 实机验收
-  lines.push('## 7. NAS 实机验收');
+  // 8. NAS 实机验收
+  lines.push('## 8. NAS 实机验收');
   lines.push('');
   lines.push(...renderNasAcceptanceSection(nasAcceptance, nasAboutScreenshot));
   lines.push('');
@@ -884,7 +1115,15 @@ function main() {
 
   const browserDir = path.join(runDir, 'browser');
   const protocolDir = path.join(runDir, 'protocol');
+  const helperDir = path.join(runDir, 'helper');
   const browserJson = readJsonIfExists(path.join(browserDir, 'browser-results.json'));
+  const helperLabResults =
+    readJsonIfExists(path.join(helperDir, 'helper-lab-results.json')) ??
+    (results.helper
+      ? readJsonIfExists(path.join(REPO_ROOT, '.lab', 'helper-lab', 'results.json'))
+      : null);
+  const helperE2eJson = readJsonIfExists(path.join(helperDir, 'helper-e2e-results.json'));
+  const helperE2eParsed = parseHelperE2eResults(helperE2eJson);
   const nasSimulation = readJsonIfExists(
     path.join(runDir, 'nas-simulation', 'nas-simulation.json'),
   );
@@ -903,6 +1142,8 @@ function main() {
     results,
     browserParsed,
     protocolDir,
+    helperLabResults,
+    helperE2eParsed,
     nasSimulation,
     nasAcceptance,
     nasAboutScreenshot,

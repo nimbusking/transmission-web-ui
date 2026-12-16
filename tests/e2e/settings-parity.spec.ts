@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './session-helper';
 import { readFile } from 'node:fs/promises';
 import { SESSION_FIELDS } from '../../src/services/session-fields';
 import { SESSION_GROUPS } from '../../src/domain/settings-layout';
@@ -496,11 +496,15 @@ test('all short settings share label/control rows, pair enable switches, and ret
     const metrics = await page.locator('.n-tab-pane:visible').evaluate((pane) =>
       [...pane.querySelectorAll<HTMLElement>('[data-setting]')].map((el) => {
         const control = el.querySelector<HTMLElement>(
-          ':scope > .n-input-number, :scope > .n-select, :scope > .n-time-picker, :scope > .settings-weekdays',
+          ':scope > .n-input-number, :scope > .n-select, :scope > .n-time-picker, :scope > .settings-time-control > .n-time-picker, :scope > .settings-weekdays',
         );
+        // Time pickers are wrapped in a native <label class="settings-time-control"> (display: contents)
+        // whose visible caption is its <span>; see docs/mobile-ui-acceptance.md.
         const label =
           el.closest('.settings-row--paired')?.querySelector<HTMLElement>('.n-checkbox') ??
-          el.querySelector<HTMLElement>(':scope > label');
+          el.querySelector<HTMLElement>(
+            ':scope > label:not(.settings-time-control), :scope > .settings-time-control > span',
+          );
         const a = label?.getBoundingClientRect(),
           b = control?.getBoundingClientRect();
         return {
@@ -623,18 +627,29 @@ test('Chinese/English compact rows fit narrow screens and retain all seven categ
                     .getBoundingClientRect(),
                   p = el.closest('.settings-row--paired'),
                   l = (p?.querySelector('.n-checkbox') ??
-                    el.querySelector('label'))!.getBoundingClientRect();
+                    el.querySelector(
+                      ':scope > label:not(.settings-time-control), :scope > .settings-time-control > span',
+                    ))!.getBoundingClientRect(),
+                  f = (p ?? el).getBoundingClientRect();
                 return {
                   overlap: l.right > c.left + 1,
+                  stacked: l.bottom <= c.top + 1,
                   center: Math.abs(l.y + l.height / 2 - c.y - c.height / 2),
                   width: c.width,
+                  fieldWidth: f.width,
                 };
               }),
             );
           for (const b of boxes) {
-            expect(b.overlap).toBe(false);
-            expect(b.center).toBeLessThanOrEqual(1);
-            expect(b.width).toBeLessThanOrEqual(221);
+            if (width > 600) {
+              expect(b.overlap).toBe(false);
+              expect(b.center).toBeLessThanOrEqual(1);
+              expect(b.width).toBeLessThanOrEqual(221);
+            } else {
+              // Below 600px the documented layout stacks caption above a full-width control.
+              expect(b.stacked).toBe(true);
+              expect(b.width).toBeGreaterThanOrEqual(b.fieldWidth - 2);
+            }
           }
         }
         if (language === 'zh-CN' && info.project.name === 'chromium' && [0, 2].includes(i))

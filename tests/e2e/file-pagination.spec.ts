@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './session-helper';
 async function fixture(page: Page) {
   const state = {
     files: Array.from({ length: 10000 }, (_, i) => ({
@@ -210,9 +210,10 @@ test('file refresh failures recover and controls stay reachable in light/dark na
       await expect(
         page.getByRole('button', { name: 'Refresh file list', exact: true }),
       ).toBeVisible();
-      const actions = (await page.locator('.file-action-controls').boundingBox())!;
-      const modeButton = (await page.locator('.color-mode-toggle').boundingBox())!;
-      expect(actions.y + actions.height).toBeLessThanOrEqual(modeButton.y);
+      await expect(page.locator('.file-action-controls')).toBeVisible();
+      // Since 2.1.x the mobile colour-mode toggle lives in the closed navigation drawer,
+      // so it can no longer overlap the file actions.
+      await expect(page.locator('.color-mode-toggle')).toBeHidden();
       await page.screenshot({ path: info.outputPath(`files-${skin}-${mode}-mobile.png`) });
     }
   }

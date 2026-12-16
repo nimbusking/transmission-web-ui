@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './session-helper';
 const bits = Buffer.alloc(512);
 for (let i = 0; i < 4096; i++)
   if (i < 1024 || (i < 3072 && i % 8 < 4)) bits[i >> 3] |= 128 >> (i % 8);
