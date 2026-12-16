@@ -66,9 +66,9 @@
 
 ## 8. 监督复核（Claude）
 
-- [ ] 8.1 每个阶段：审查 diff，确认范围未超出本设计和 Out of Scope；独立复跑该阶段的测试并记录结果。
-- [ ] 8.2 提交后执行 `npm run regress -- --version 2.2.0 --release`，审阅 `docs/validation-evidence/2.2.0/REPORT.md`；结束后停止 lab 容器。
-- [ ] 8.3 最终设计符合性检查：逐条对照 D1–D14 与各规格的 Scenario，列出偏差及处理结论。
+- [x] 8.1 每个阶段：审查 diff，确认范围未超出本设计和 Out of Scope；独立复跑该阶段的测试并记录结果。
+- [x] 8.2 提交后执行 `npm run regress -- --version 2.2.0 --release`，审阅 `docs/validation-evidence/2.2.0/REPORT.md`；结束后停止 lab 容器。
+- [x] 8.3 最终设计符合性检查：逐条对照 D1–D14 与各规格的 Scenario，列出偏差及处理结论。
 
 ## 9. 实机验收（用户）
 

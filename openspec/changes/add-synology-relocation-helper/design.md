@@ -12,16 +12,16 @@
 
 ### PoC 已证实的事实（DS923+，DSM 7.4.1-90080）
 
-| 主题 | 事实 | 对设计的影响 |
-| --- | --- | --- |
-| 阻塞 | 原生 5 GiB `move:true` 到 USB：RPC 最长 54.1 s；旁路复制期间最大 280 ms | 旁路复制成立 |
-| 套件 | 未签名、`arch="noarch"` 的 SPK 可手动安装；以 `<套件名>` 用户（uid 101503，`synopkgs` 组）运行 | 不需要 root |
-| 授权 | 需要管理员在“共享文件夹 → 权限 → 系统内部用户”中授予读写；未授权时进程无法访问根目录 | 根目录不可用时不得导致启动失败，状态要在前端可见 |
-| USB 盘 | ntfs-3g（`fuseblk`），文件属主固定显示为 uid 1024、权限 0777；非属主 `utimes` 返回 EPERM；`rename` 会静默覆盖同名目标；`O_EXCL` 有效 | 修改时间只尽力保留；发布前必须检查目标不存在；`sc-transmission` 可读写 |
-| 跨盘 | `copy_file_range` 返回 EXDEV | 使用读写循环 |
-| 页面缓存 | NAS 有 26 GB 文件缓存，读回校验可能命中缓存 | 读回前尽量丢弃目标文件的缓存（D8） |
-| 资源 | 内存峰值 14 MB；复制并校验 3 GiB 耗 CPU 8 s | 无需额外资源限制 |
-| 路由 | 同源 `/transmission/helper/` 经 nginx 原样转发 `Authorization`；服务停止时返回 502，不影响页面和 RPC | 前端以 502/404 判定“不可用” |
+| 主题     | 事实                                                                                                                                 | 对设计的影响                                                           |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| 阻塞     | 原生 5 GiB `move:true` 到 USB：RPC 最长 54.1 s；旁路复制期间最大 280 ms                                                              | 旁路复制成立                                                           |
+| 套件     | 未签名、`arch="noarch"` 的 SPK 可手动安装；以 `<套件名>` 用户（uid 101503，`synopkgs` 组）运行                                       | 不需要 root                                                            |
+| 授权     | 需要管理员在“共享文件夹 → 权限 → 系统内部用户”中授予读写；未授权时进程无法访问根目录                                                 | 根目录不可用时不得导致启动失败，状态要在前端可见                       |
+| USB 盘   | ntfs-3g（`fuseblk`），文件属主固定显示为 uid 1024、权限 0777；非属主 `utimes` 返回 EPERM；`rename` 会静默覆盖同名目标；`O_EXCL` 有效 | 修改时间只尽力保留；发布前必须检查目标不存在；`sc-transmission` 可读写 |
+| 跨盘     | `copy_file_range` 返回 EXDEV                                                                                                         | 使用读写循环                                                           |
+| 页面缓存 | NAS 有 26 GB 文件缓存，读回校验可能命中缓存                                                                                          | 读回前尽量丢弃目标文件的缓存（D8）                                     |
+| 资源     | 内存峰值 14 MB；复制并校验 3 GiB 耗 CPU 8 s                                                                                          | 无需额外资源限制                                                       |
+| 路由     | 同源 `/transmission/helper/` 经 nginx 原样转发 `Authorization`；服务停止时返回 502，不影响页面和 RPC                                 | 前端以 502/404 判定“不可用”                                            |
 
 ## Goals / Non-Goals
 
@@ -56,16 +56,16 @@ twui-helper ──文件读写──> 已授权的共享文件夹
 
 沿用 PoC 的模块划分，只依赖标准库：
 
-| 文件 | 职责 |
-| --- | --- |
-| `main.go` | 配置加载、启动与优雅退出 |
-| `config.go` | 配置结构、校验，原子写入运行时设置 |
-| `paths.go` | 授权根的解析、可用性检测与越界检查（含符号链接） |
-| `rpc.go` | Transmission 客户端：409 协商与方法白名单 |
-| `auth.go` | 凭据校验与 60 s 哈希缓存 |
-| `jobs.go` / `steps.go` | 作业存储、队列与各阶段实现 |
-| `copy.go` | 复制、读回、缓存丢弃与限速 |
-| `api.go` | HTTP 路由与 JSON 契约 |
+| 文件                   | 职责                                             |
+| ---------------------- | ------------------------------------------------ |
+| `main.go`              | 配置加载、启动与优雅退出                         |
+| `config.go`            | 配置结构、校验，原子写入运行时设置               |
+| `paths.go`             | 授权根的解析、可用性检测与越界检查（含符号链接） |
+| `rpc.go`               | Transmission 客户端：409 协商与方法白名单        |
+| `auth.go`              | 凭据校验与 60 s 哈希缓存                         |
+| `jobs.go` / `steps.go` | 作业存储、队列与各阶段实现                       |
+| `copy.go`              | 复制、读回、缓存丢弃与限速                       |
+| `api.go`               | HTTP 路由与 JSON 契约                            |
 
 - RPC 方法白名单：`session-get`、`torrent-get`、`torrent-stop`、`torrent-start`、`torrent-set-location`（只允许 `move:false`）、`torrent-verify`。
 - 文件操作只发生在授权根内：创建暂存、写入、改名发布、删除已完成作业的源文件。
@@ -105,11 +105,11 @@ twui-helper ──文件读写──> 已授权的共享文件夹
 
 前端把冻结的 hash 集合和目标目录提交给 `POST /relocations/preflight`（只读）。服务对每项给出一个路由：
 
-| 路由 | 条件 | 前端处理 |
-| --- | --- | --- |
-| `helper` | 已全部下载完成且无错误、不在校验中；全部文件为完整的普通文件且大小一致；源目录和目标目录都在可用的授权根内；跨文件系统；目标没有同名顶层项；剩余空间不少于总量 + max(256 MiB, 1%) | 后台迁移 |
-| `native_same_fs` | 源目录和目标目录在同一文件系统（比较 `st_dev`） | 原生 `move:true`，瞬间改名 |
-| `unsupported` | 其他情况，并附 `reason` 代码：`incomplete`、`partial_selection`、`error`（仅 Transmission 本地错误 `error == 3`；`1`/`2` 为 Tracker 警告/错误，不影响数据，不拒绝）、`checking`、`source_outside_roots`、`target_outside_roots`、`root_unavailable`、`target_exists`、`no_space`、`missing_files`、`already_there`、`busy`（已有活动作业） | 显示原因；可选择改用原生移动（带阻塞警告），默认跳过 |
+| 路由             | 条件                                                                                                                                                                                                                                                                                                                                       | 前端处理                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| `helper`         | 已全部下载完成且无错误、不在校验中；全部文件为完整的普通文件且大小一致；源目录和目标目录都在可用的授权根内；跨文件系统；目标没有同名顶层项；剩余空间不少于总量 + max(256 MiB, 1%)                                                                                                                                                          | 后台迁移                                             |
+| `native_same_fs` | 源目录和目标目录在同一文件系统（比较 `st_dev`）                                                                                                                                                                                                                                                                                            | 原生 `move:true`，瞬间改名                           |
+| `unsupported`    | 其他情况，并附 `reason` 代码：`incomplete`、`partial_selection`、`error`（仅 Transmission 本地错误 `error == 3`；`1`/`2` 为 Tracker 警告/错误，不影响数据，不拒绝）、`checking`、`source_outside_roots`、`target_outside_roots`、`root_unavailable`、`target_exists`、`no_space`、`missing_files`、`already_there`、`busy`（已有活动作业） | 显示原因；可选择改用原生移动（带阻塞警告），默认跳过 |
 
 预检同时返回总字节数和目标剩余空间。服务关闭（`enabled=false`）时所有项都返回 `unsupported/disabled`，前端回到原生流程。
 
@@ -117,17 +117,17 @@ twui-helper ──文件读写──> 已授权的共享文件夹
 
 前缀 `/transmission/helper/v1`。所有响应为 JSON，错误格式为 `{"error":{"code":"…","message":"…"}}`。
 
-| 方法与路径 | 说明 |
-| --- | --- |
-| `GET /health` | `{service:"twui-helper", version, api:1}`，无需认证 |
-| `GET /status` | 版本、`enabled`、`limit_mbps`、`delete_source_default`、各根目录状态、活动作业数 |
-| `PUT /settings` | 修改 `enabled`、`limit_mbps`（0–10000）、`delete_source_default` |
-| `POST /relocations/preflight` | `{hashes[], target}` → 每项的 `{hash, name, route, reason?, bytes}`，以及汇总 |
-| `POST /relocations` | `{hashes[], target, verify, delete_source, request_id}` → `{batch_id, jobs[]}`；只接受预检结果为 `helper` 的项；`request_id` 用于幂等，同一 ID 重复提交返回原批次 |
-| `GET /relocations?state=active\|recent` | 作业摘要列表（不含逐文件明细） |
-| `GET /relocations/{id}` | 作业详情：阶段、字节、速度、预计剩余时间、事件、错误 |
-| `POST /relocations/{id}/cancel` | 只在 `queued`、`preflight`、`copying` 阶段允许，否则返回 409 |
-| `POST /diagnostics/roots` | 在每个根目录内创建并删除一个临时文件，报告文件系统类型和结果 |
+| 方法与路径                              | 说明                                                                                                                                                              |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`                           | `{service:"twui-helper", version, api:1}`，无需认证                                                                                                               |
+| `GET /status`                           | 版本、`enabled`、`limit_mbps`、`delete_source_default`、各根目录状态、活动作业数                                                                                  |
+| `PUT /settings`                         | 修改 `enabled`、`limit_mbps`（0–10000）、`delete_source_default`                                                                                                  |
+| `POST /relocations/preflight`           | `{hashes[], target}` → 每项的 `{hash, name, route, reason?, bytes}`，以及汇总                                                                                     |
+| `POST /relocations`                     | `{hashes[], target, verify, delete_source, request_id}` → `{batch_id, jobs[]}`；只接受预检结果为 `helper` 的项；`request_id` 用于幂等，同一 ID 重复提交返回原批次 |
+| `GET /relocations?state=active\|recent` | 作业摘要列表（不含逐文件明细）                                                                                                                                    |
+| `GET /relocations/{id}`                 | 作业详情：阶段、字节、速度、预计剩余时间、事件、错误                                                                                                              |
+| `POST /relocations/{id}/cancel`         | 只在 `queued`、`preflight`、`copying` 阶段允许，否则返回 409                                                                                                      |
+| `POST /diagnostics/roots`               | 在每个根目录内创建并删除一个临时文件，报告文件系统类型和结果                                                                                                      |
 
 ### D7 作业状态机
 
@@ -199,7 +199,7 @@ queued → preflight → copying → publishing → switching → [verifying] �
 
 **服务客户端（`services/helper.ts`）**
 
-- 复用登录会话的 `Authorization` 头，设置 `credentials:'omit'`，读取超时 5 s。
+- 复用登录会话的 `Authorization` 头，设置 `credentials:'omit'`。读取类请求超时 5 s；预检和提交批次超时 30 s（200 项预检要逐个读取文件元数据，在 USB 盘上可能超过 5 s，超时后误回退到会阻塞的原生移动正是本设计要避免的）。
 - 状态：`absent`（404/502）、`offline`（网络错误或 503/504）、`unauthorized`、`incompatible`（`api ≠ 1`）、`disabled`、`ready`。
 - 在登录或重连成功后探测一次。状态为 `ready` 或 `offline` 时，每 60 s 复查；页面隐藏时暂停。
 
@@ -265,17 +265,17 @@ queued → preflight → copying → publishing → switching → [verifying] �
 
 ## Risks / Trade-offs
 
-| 风险 | 缓解 |
-| --- | --- |
-| 复制期间源和目标各占一份空间 | 预检预留余量；删除源文件是显式选项，有默认值 |
-| 读回可能命中缓存，掩盖坏块 | D8 尽量丢弃缓存；提供“完整校验”选项 |
-| 复制期间用户在其他客户端改动任务 | 切换前重新比对目录和文件清单，不一致则不切换 |
-| USB 盘在复制中途被拔出 | 写入失败 → `failed`，种子未变；暂存需要用户清理（事件中给出路径） |
-| 磁盘写满 | 写入失败 → `failed`，清理暂存 |
-| ntfs-3g 的 `rename` 会覆盖同名文件 | 发布前检查；检查与改名之间的竞态在单用户 NAS 上可接受 |
-| 新增一个拥有文件写权限的进程 | 非 root；共享文件夹授权加授权根双重边界；RPC 白名单；只删除已确认作业自己的文件 |
-| 模板 v1→v2 升级失败 | 事务内恢复 v1，并验证网页与 RPC |
-| 服务版本与前端不匹配 | 检查 `api` 字段；不兼容时前端回到原生流程 |
+| 风险                               | 缓解                                                                            |
+| ---------------------------------- | ------------------------------------------------------------------------------- |
+| 复制期间源和目标各占一份空间       | 预检预留余量；删除源文件是显式选项，有默认值                                    |
+| 读回可能命中缓存，掩盖坏块         | D8 尽量丢弃缓存；提供“完整校验”选项                                             |
+| 复制期间用户在其他客户端改动任务   | 切换前重新比对目录和文件清单，不一致则不切换                                    |
+| USB 盘在复制中途被拔出             | 写入失败 → `failed`，种子未变；暂存需要用户清理（事件中给出路径）               |
+| 磁盘写满                           | 写入失败 → `failed`，清理暂存                                                   |
+| ntfs-3g 的 `rename` 会覆盖同名文件 | 发布前检查；检查与改名之间的竞态在单用户 NAS 上可接受                           |
+| 新增一个拥有文件写权限的进程       | 非 root；共享文件夹授权加授权根双重边界；RPC 白名单；只删除已确认作业自己的文件 |
+| 模板 v1→v2 升级失败                | 事务内恢复 v1，并验证网页与 RPC                                                 |
+| 服务版本与前端不匹配               | 检查 `api` 字段；不兼容时前端回到原生流程                                       |
 
 ## Migration Plan
 
@@ -288,21 +288,21 @@ queued → preflight → copying → publishing → switching → [verifying] �
 
 ## 验收矩阵
 
-| 编号 | 内容 | 证据 |
-| --- | --- | --- |
-| V01 | 根目录解析、越界与符号链接逃逸 | Go 单元测试 |
-| V02 | 预检路由的全部分支与原因代码 | Go 单元测试（fake RPC + 临时目录，同 FS 与跨 FS） |
-| V03 | 状态机正常路径；verify 失败回滚；切换前任务变化 → `needs_review` | Go 单元测试 |
-| V04 | 各阶段重启对账；取消语义 | Go 单元测试 |
-| V05 | 认证、415、请求体上限、幂等 `request_id`、批次上限 | Go 单元测试 |
-| V06 | 限速、历史清理、根目录不可用时仍能启动 | Go 单元测试 |
-| V07 | 真实 daemon 跨 FS 迁移：RPC 最大延迟 < 2 s；原生对照组出现阻塞 | lab 脚本 |
-| V08 | 模板 v1→v2 升级、首次安装 v2、篡改后拒绝、失败回滚、`--restore` | 安装器测试与 NAS 模拟 |
-| V09 | 前端六种服务状态与设置分区 | 单元测试与 e2e |
-| V10 | 更改目录的预检分组、确认、提交与面板 | e2e（helper profile） |
-| V11 | 取消、服务离线恢复、任务锁 | e2e |
-| V12 | 原生最小保护：首项未知即停 | 单元测试与 e2e（mock RPC 延迟） |
-| V13 | 中英文、窄屏、明暗主题、键盘 | e2e 截图 |
-| V14 | SPK 构建、安装与升级脚本、配置权限 | 脚本测试（模拟 DSM 环境变量） |
-| V15 | 统一回归报告包含以上结果 | `regress --release` |
-| V16 | NAS 实机：安装、授权、后台迁移、只读验收 | 用户执行，记录于证据目录 |
+| 编号 | 内容                                                             | 证据                                              |
+| ---- | ---------------------------------------------------------------- | ------------------------------------------------- |
+| V01  | 根目录解析、越界与符号链接逃逸                                   | Go 单元测试                                       |
+| V02  | 预检路由的全部分支与原因代码                                     | Go 单元测试（fake RPC + 临时目录，同 FS 与跨 FS） |
+| V03  | 状态机正常路径；verify 失败回滚；切换前任务变化 → `needs_review` | Go 单元测试                                       |
+| V04  | 各阶段重启对账；取消语义                                         | Go 单元测试                                       |
+| V05  | 认证、415、请求体上限、幂等 `request_id`、批次上限               | Go 单元测试                                       |
+| V06  | 限速、历史清理、根目录不可用时仍能启动                           | Go 单元测试                                       |
+| V07  | 真实 daemon 跨 FS 迁移：RPC 最大延迟 < 2 s；原生对照组出现阻塞   | lab 脚本                                          |
+| V08  | 模板 v1→v2 升级、首次安装 v2、篡改后拒绝、失败回滚、`--restore`  | 安装器测试与 NAS 模拟                             |
+| V09  | 前端六种服务状态与设置分区                                       | 单元测试与 e2e                                    |
+| V10  | 更改目录的预检分组、确认、提交与面板                             | e2e（helper profile）                             |
+| V11  | 取消、服务离线恢复、任务锁                                       | e2e                                               |
+| V12  | 原生最小保护：首项未知即停                                       | 单元测试与 e2e（mock RPC 延迟）                   |
+| V13  | 中英文、窄屏、明暗主题、键盘                                     | e2e 截图                                          |
+| V14  | SPK 构建、安装与升级脚本、配置权限                               | 脚本测试（模拟 DSM 环境变量）                     |
+| V15  | 统一回归报告包含以上结果                                         | `regress --release`                               |
+| V16  | NAS 实机：安装、授权、后台迁移、只读验收                         | 用户执行，记录于证据目录                          |
