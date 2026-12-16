@@ -38,8 +38,8 @@
 
 ## 4. lab 环境
 
-- [ ] 4.1 `lab/compose.yaml` 增加 profile `helper`：`tr415-helper`（开启认证）、`helper`（多阶段构建，非 root 且 uid 不同于 daemon）、`helper-nginx`（v2 模板加 `dist/`）。两个共享卷（普通卷与 tmpfs）挂载到相同的绝对路径。（V07）
-- [ ] 4.2 lab 脚本：生成小测试种子；对同一数据量分别执行后台迁移与原生移动，比较 RPC 延迟（判定标准：后台迁移最大值 < 2 s，原生对照出现明显阻塞）。（V07）
+- [x] 4.1 `lab/compose.yaml` 增加 profile `helper`：`tr415-helper`（开启认证）、`helper`（多阶段构建，非 root 且 uid 不同于 daemon）、`helper-nginx`（v2 模板加 `dist/`）。两个共享卷（普通卷与 tmpfs）挂载到相同的绝对路径。（V07）
+- [x] 4.2 lab 脚本：生成小测试种子；对同一数据量分别执行后台迁移与原生移动，比较 RPC 延迟（判定标准：后台迁移最大值 < 2 s，原生对照出现明显阻塞）。（V07）
 
 ## 5. Web UI
 

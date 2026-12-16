@@ -1,0 +1,11 @@
+{
+  "listen": "127.0.0.1:9095",
+  "rpc_url": "http://127.0.0.1:9093/transmission/rpc",
+  "rpc_user": "lab",
+  "rpc_pass": "lab-only-password",
+  "roots": [
+    "/srv/twui-a",
+    "/srv/twui-b"
+  ],
+  "data_dir": "/var/lib/twui-helper"
+}
