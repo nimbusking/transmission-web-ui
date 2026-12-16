@@ -34,6 +34,9 @@ export class RpcClient {
     this.authorization = '';
     this.sessionId = '';
   }
+  getAuthorizationHeader(): string {
+    return this.authorization;
+  }
   async call<T = Record<string, any>>(
     method: string,
     args: Record<string, unknown> = {},

@@ -45,7 +45,23 @@ import {
 } from '../domain/torrents';
 import { RpcClient, RpcError, isUnknownOutcome, reconciliationInterval } from '../services/rpc';
 import { SettingsRepository, readLegacy, normalizeFolders } from '../services/settings';
-import type { RuntimeConfig } from '../services/config';
+import { deriveHelperBaseUrl, type RuntimeConfig } from '../services/config';
+import {
+  HelperClient,
+  HelperError,
+  type BatchSubmitRequest,
+  type HelperHealth,
+  type HelperSettingsPatch,
+  type HelperState,
+  type HelperStatus,
+  type RelocationJobDetail,
+  type RelocationJobSummary,
+} from '../services/helper';
+import {
+  RELOCATION_LOCKED_METHODS,
+  isActivePhase,
+  normalizeRelocationHash,
+} from '../domain/relocation';
 import { runBatch } from '../services/batch';
 import { validateSessionPatch } from '../services/session-fields';
 import { setLanguage } from '../i18n';
@@ -95,6 +111,282 @@ export const useAppStore = defineStore('application', () => {
     config = shallowRef<RuntimeConfig>();
   const repository = shallowRef<SettingsRepository>(),
     matchJob = shallowRef<MatchJob>();
+  const helperState = ref<HelperState>('absent'),
+    helperHealth = shallowRef<HelperHealth>(),
+    helperStatus = shallowRef<HelperStatus>(),
+    helperError = ref(''),
+    relocationJobs = shallowRef<RelocationJobSummary[]>([]),
+    relocationJobDetails = shallowReactive(new Map<string, RelocationJobDetail>()),
+    relocationPanelOpen = ref(false),
+    helperLoading = ref(false);
+  let helperClient: HelperClient | undefined,
+    helperController = new AbortController(),
+    helperProbeTimer: ReturnType<typeof setTimeout> | undefined,
+    helperPollTimer: ReturnType<typeof setTimeout> | undefined,
+    helperPolling = false,
+    helperSeenReady = false;
+  const activeRelocationJobs = computed(() =>
+    relocationJobs.value.filter((job) => isActivePhase(job.phase)),
+  );
+  const relocationLockedHashes = computed(
+    () =>
+      new Set(
+        activeRelocationJobs.value.map((job) => normalizeRelocationHash(job.hash)).filter(Boolean),
+      ),
+  );
+  const showRelocationEntry = computed(
+    () =>
+      helperState.value === 'ready' ||
+      helperState.value === 'offline' ||
+      relocationJobs.value.length > 0,
+  );
+  function isRelocationLocked(hash?: string): boolean {
+    const normalized = normalizeRelocationHash(hash);
+    return !!normalized && relocationLockedHashes.value.has(normalized);
+  }
+  function lockedTargets(items: readonly TorrentTarget[]): TorrentTarget[] {
+    return items.filter((item) => isRelocationLocked(item.hashString));
+  }
+  function stopHelperProbeTimer() {
+    if (helperProbeTimer) clearTimeout(helperProbeTimer);
+    helperProbeTimer = undefined;
+  }
+  function stopHelperPollTimer() {
+    if (helperPollTimer) clearTimeout(helperPollTimer);
+    helperPollTimer = undefined;
+  }
+  function resetHelperState() {
+    stopHelperProbeTimer();
+    stopHelperPollTimer();
+    helperController.abort();
+    helperController = new AbortController();
+    helperPolling = false;
+    helperSeenReady = false;
+    helperState.value = 'absent';
+    helperHealth.value = undefined;
+    helperStatus.value = undefined;
+    helperError.value = '';
+    relocationJobs.value = [];
+    relocationJobDetails.clear();
+    relocationPanelOpen.value = false;
+    helperLoading.value = false;
+  }
+  function scheduleHelperProbe() {
+    stopHelperProbeTimer();
+    if (
+      disposed ||
+      authenticationRequired.value ||
+      !ready.value ||
+      !helperClient ||
+      document.hidden ||
+      (helperState.value !== 'ready' && helperState.value !== 'offline')
+    )
+      return;
+    const epoch = generation.value;
+    helperProbeTimer = setTimeout(() => {
+      void probeHelper(epoch);
+    }, 60000);
+  }
+  function shouldPollHelper(): boolean {
+    if (
+      disposed ||
+      authenticationRequired.value ||
+      !ready.value ||
+      !helperClient ||
+      ['absent', 'incompatible', 'unauthorized'].includes(helperState.value)
+    )
+      return false;
+    return activeRelocationJobs.value.length > 0 || relocationPanelOpen.value;
+  }
+  function scheduleHelperPoll() {
+    stopHelperPollTimer();
+    if (!shouldPollHelper()) return;
+    const epoch = generation.value;
+    const delay = document.hidden ? 15000 : 2000;
+    helperPollTimer = setTimeout(async () => {
+      await refreshRelocationJobs(epoch);
+      scheduleHelperPoll();
+    }, delay);
+  }
+  async function probeHelper(epoch = generation.value) {
+    stopHelperProbeTimer();
+    if (disposed || authenticationRequired.value || epoch !== generation.value) return;
+    if (!helperClient) {
+      helperState.value = 'absent';
+      return;
+    }
+    try {
+      const result = await helperClient.probe({ signal: helperController.signal });
+      if (disposed || epoch !== generation.value) return;
+      // When helper was already confirmed available and jobs are active, treat transient
+      // 502 (e.g. helper stopped behind nginx) as offline so the panel keeps its snapshot
+      // and resumes automatically once helper starts again.
+      if (
+        result.state === 'absent' &&
+        (activeRelocationJobs.value.length > 0 || (helperSeenReady && relocationPanelOpen.value))
+      ) {
+        helperState.value = 'offline';
+        helperError.value = result.error ?? '';
+        scheduleHelperProbe();
+        scheduleHelperPoll();
+        return;
+      }
+      helperState.value = result.state;
+      if (result.health) helperHealth.value = result.health;
+      if (result.status) helperStatus.value = result.status;
+      helperError.value = result.error ?? '';
+      if (result.state === 'ready') helperSeenReady = true;
+      if (
+        result.state === 'ready' ||
+        (result.state === 'disabled' && (result.status?.active_jobs ?? 0) > 0)
+      ) {
+        await refreshRelocationJobs(epoch);
+      }
+    } catch (e) {
+      if (e instanceof HelperError && e.kind === 'cancelled') return;
+      if (disposed || epoch !== generation.value) return;
+      helperState.value = 'offline';
+      helperError.value = errorMessage(e);
+    } finally {
+      if (!disposed && epoch === generation.value) {
+        scheduleHelperProbe();
+        scheduleHelperPoll();
+      }
+    }
+  }
+  async function refreshRelocationJobs(epoch = generation.value) {
+    if (
+      disposed ||
+      authenticationRequired.value ||
+      !helperClient ||
+      epoch !== generation.value ||
+      helperPolling
+    )
+      return;
+    helperPolling = true;
+    helperLoading.value = true;
+    const prevActive = new Set(activeRelocationJobs.value.map((j) => j.id));
+    const wasOffline = helperState.value === 'offline';
+    try {
+      const jobs = await helperClient.list(undefined, { signal: helperController.signal });
+      if (disposed || epoch !== generation.value) return;
+      relocationJobs.value = jobs;
+      if (helperStatus.value) {
+        helperStatus.value = {
+          ...helperStatus.value,
+          active_jobs: jobs.filter((j) => isActivePhase(j.phase)).length,
+        };
+      }
+      if (wasOffline) {
+        helperState.value = 'ready';
+        helperError.value = '';
+        void probeHelper(epoch);
+      }
+      const nextActive = new Set(jobs.filter((j) => isActivePhase(j.phase)).map((j) => j.id));
+      let completedAny = false;
+      for (const id of prevActive) {
+        if (!nextActive.has(id)) {
+          completedAny = true;
+          break;
+        }
+      }
+      if (completedAny && ready.value) {
+        void refresh(true, 'internal').catch(() => {});
+      }
+      if (relocationPanelOpen.value) {
+        const running = jobs.find((j) => isActivePhase(j.phase) && j.phase !== 'queued');
+        if (running) {
+          void loadRelocationJobDetail(running.id, epoch);
+        }
+      }
+    } catch (e) {
+      if (e instanceof HelperError && e.kind === 'cancelled') return;
+      if (disposed || epoch !== generation.value) return;
+      if (e instanceof HelperError && e.kind === 'auth') {
+        helperState.value = 'unauthorized';
+        helperError.value = e.message;
+      } else {
+        // Keep last snapshot of relocationJobs when helper goes offline.
+        helperState.value = 'offline';
+        helperError.value = errorMessage(e);
+        scheduleHelperProbe();
+      }
+    } finally {
+      helperPolling = false;
+      if (!disposed && epoch === generation.value) {
+        helperLoading.value = false;
+        scheduleHelperPoll();
+      }
+    }
+  }
+  async function loadRelocationJobDetail(id: string, epoch = generation.value) {
+    if (disposed || !helperClient || epoch !== generation.value) return undefined;
+    try {
+      const detail = await helperClient.get(id, { signal: helperController.signal });
+      if (disposed || epoch !== generation.value) return undefined;
+      relocationJobDetails.set(id, detail);
+      return detail;
+    } catch {
+      return undefined;
+    }
+  }
+  async function updateHelperSettings(patch: HelperSettingsPatch) {
+    if (!helperClient) throw new Error('Helper service is not configured');
+    const updated = await helperClient.updateSettings(patch);
+    if (helperStatus.value) {
+      helperStatus.value = { ...helperStatus.value, ...updated };
+    }
+    helperState.value = updated.enabled ? 'ready' : 'disabled';
+    if (updated.enabled) helperSeenReady = true;
+    scheduleHelperProbe();
+    scheduleHelperPoll();
+    return updated;
+  }
+  async function preflightRelocation(hashes: string[], target: string, signal?: AbortSignal) {
+    if (!helperClient) throw new HelperError('network', 'Helper service unavailable');
+    return helperClient.preflight(hashes, target, { signal });
+  }
+  async function submitRelocationBatch(req: BatchSubmitRequest) {
+    if (!helperClient) throw new HelperError('network', 'Helper service unavailable');
+    const res = await helperClient.submit(req);
+    if (res.jobs.length) {
+      const byJobId = new Map(relocationJobs.value.map((j) => [j.id, j]));
+      for (const job of res.jobs) byJobId.set(job.id, job);
+      relocationJobs.value = Array.from(byJobId.values()).sort(
+        (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+      );
+      if (helperStatus.value) {
+        helperStatus.value = {
+          ...helperStatus.value,
+          active_jobs: relocationJobs.value.filter((j) => isActivePhase(j.phase)).length,
+        };
+      }
+    }
+    scheduleHelperPoll();
+    return res;
+  }
+  async function cancelRelocationJob(id: string) {
+    if (!helperClient) throw new HelperError('network', 'Helper service unavailable');
+    const updated = await helperClient.cancel(id);
+    relocationJobDetails.set(id, updated);
+    relocationJobs.value = relocationJobs.value.map((j) =>
+      j.id === id ? { ...j, ...updated } : j,
+    );
+    scheduleHelperPoll();
+    return updated;
+  }
+  function setRelocationPanelOpen(open: boolean) {
+    relocationPanelOpen.value = open;
+    if (
+      open &&
+      ready.value &&
+      helperClient &&
+      !['absent', 'incompatible', 'unauthorized'].includes(helperState.value)
+    ) {
+      void refreshRelocationJobs();
+    }
+    scheduleHelperPoll();
+  }
   let rpc: RpcClient,
     controller = new AbortController(),
     detailController: AbortController | undefined;
@@ -247,6 +539,12 @@ export const useAppStore = defineStore('application', () => {
       diagnostics.record(type, data);
       capture.rpc(type, data);
     });
+    const helperBase =
+      runtime.helperUrl !== undefined ? runtime.helperUrl : deriveHelperBaseUrl(runtime.rpcUrl);
+    helperClient = helperBase
+      ? new HelperClient(helperBase, () => rpc.getAuthorizationHeader())
+      : undefined;
+    resetHelperState();
     const endpoint = new URL(runtime.rpcUrl),
       instanceKey = `${endpoint.origin}${endpoint.pathname}`;
     const defaults = defaultSettings();
@@ -304,17 +602,34 @@ export const useAppStore = defineStore('application', () => {
     if (!disposed && settings.value.ui.autoRefresh && !document.hidden && ready.value)
       void refresh(true, 'visibility').catch(() => {});
     schedule();
+    if (!disposed && ready.value && !authenticationRequired.value) {
+      if (document.hidden) {
+        stopHelperProbeTimer();
+      } else if (helperState.value === 'ready' || helperState.value === 'offline') {
+        void probeHelper(generation.value);
+      }
+      if (!document.hidden && shouldPollHelper()) {
+        void refreshRelocationJobs(generation.value);
+      }
+      scheduleHelperPoll();
+    }
   }
   function requestAuthentication() {
     authenticationRequired.value = true;
     ready.value = false;
     stopTimer();
+    resetHelperState();
     rpc.clearAuthentication();
     if (config.value) saveLoginSession(config.value.rpcUrl);
   }
   async function connect(username?: string, password?: string, source = 'manual') {
     const captureOperation = source === 'manual' ? beginDiagnosticOperation('connect') : undefined;
     stopTimer();
+    stopHelperProbeTimer();
+    stopHelperPollTimer();
+    helperController.abort();
+    helperController = new AbortController();
+    helperPolling = false;
     controller.abort();
     detailController?.abort();
     controller = new AbortController();
@@ -353,6 +668,7 @@ export const useAppStore = defineStore('application', () => {
         authenticationRequired.value = false;
         if (username !== undefined && config.value)
           saveLoginSession(config.value.rpcUrl, { username, password: password ?? '' });
+        void probeHelper(epoch);
       }
     } catch (e) {
       if (epoch === generation.value) {
@@ -642,6 +958,14 @@ export const useAppStore = defineStore('application', () => {
       throw new Error(
         'A directory match is active for this task; cancel and reconcile it before other operations',
       );
+    if (
+      !workflow &&
+      RELOCATION_LOCKED_METHODS.has(method) &&
+      items.some((target) => isRelocationLocked(target.hashString))
+    )
+      throw new Error(
+        'A background relocation is active for this task; wait for it to finish or cancel it first',
+      );
     if (!allowedMethods.has(method)) throw new Error(`Unsupported operation: ${method}`);
     if (method === 'torrent-remove' && typeof args['delete-local-data'] !== 'boolean')
       throw new Error('Delete-data must be boolean');
@@ -672,6 +996,7 @@ export const useAppStore = defineStore('application', () => {
         {
           signal: lock.signal,
           concurrency: method === 'torrent-set-location' || method === 'torrent-verify' ? 1 : 3,
+          stopOnUnknown: method === 'torrent-set-location',
           onProgress: (values) => {
             if (operationToken === lock.token) operationResults.value = values;
           },
@@ -963,6 +1288,7 @@ export const useAppStore = defineStore('application', () => {
     pendingFull = false;
     generation.value++;
     stopTimer();
+    resetHelperState();
     controller.abort();
     detailController?.abort();
     repository.value?.close();
@@ -1091,6 +1417,27 @@ export const useAppStore = defineStore('application', () => {
     config,
     repository,
     matchJob,
+    helperState,
+    helperHealth,
+    helperStatus,
+    helperError,
+    helperLoading,
+    relocationJobs,
+    activeRelocationJobs,
+    relocationJobDetails,
+    relocationLockedHashes,
+    relocationPanelOpen,
+    showRelocationEntry,
+    isRelocationLocked,
+    lockedTargets,
+    probeHelper,
+    refreshRelocationJobs,
+    loadRelocationJobDetail,
+    updateHelperSettings,
+    preflightRelocation,
+    submitRelocationBatch,
+    cancelRelocationJob,
+    setRelocationPanelOpen,
     initialize,
     connect,
     refresh,

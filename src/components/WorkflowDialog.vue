@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { compatibilityMessage } from '../i18n/compatibility';
-import { ref, watch, onUnmounted } from 'vue';
+import { computed, ref, watch, onUnmounted } from 'vue';
 import { NModal, NInput, NButton, NAlert } from 'naive-ui';
 import { useI18n } from 'vue-i18n';
 import { useAppStore } from '../stores/app';
@@ -28,6 +28,9 @@ const busy = ref(false),
   folders = ref(app.settings.folderDictionary.join('\n')),
   oldUrl = ref(''),
   newUrl = ref('');
+const lockedMatchCount = computed(() =>
+  props.mode === 'matchFolders' ? app.lockedTargets(frozen).length : 0,
+);
 const preview = ref<{ target: TorrentTarget; name: string; before: Tracker[]; after: Tracker[] }[]>(
   [],
 );
@@ -152,11 +155,18 @@ async function replace() {
         :disabled="busy || app.matchJob?.running"
         :autosize="{ minRows: 3, maxRows: 8 }"
       />
+      <NAlert v-if="lockedMatchCount > 0" type="warning" :bordered="false">
+        {{ t('relocationLockedSelection', { count: lockedMatchCount }) }}
+      </NAlert>
       <div class="button-row">
         <NButton
           type="primary"
           :disabled="
-            !frozen.length || busy || app.matchJob?.running || !normalizeFolders(folders).length
+            !frozen.length ||
+            lockedMatchCount > 0 ||
+            busy ||
+            app.matchJob?.running ||
+            !normalizeFolders(folders).length
           "
           @click="attempt(() => startMatch(frozen, normalizeFolders(folders)))"
           >{{ t('startMatch') }}</NButton><NButton

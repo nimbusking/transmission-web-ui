@@ -92,10 +92,12 @@ function value(row: Torrent, key: string) {
               ? Upload
               : Clock;
     const status = t(STATUS_NAMES[row.status ?? -1] || 'unknown');
+    const relocating = app.isRelocationLocked?.(row.hashString) ?? false;
     const hint = [
       row.name,
       row.downloadDir,
       status,
+      relocating ? t('relocatingTag') : '',
       warning ? t('trackerWarningHint') : '',
       row.errorString,
     ]
@@ -109,6 +111,21 @@ function value(row: Torrent, key: string) {
         'aria-hidden': true,
       }),
       h('span', { class: 'torrent-name' }, row.name),
+      ...(relocating
+        ? [
+            h(
+              NTag,
+              {
+                size: 'small',
+                type: 'info',
+                bordered: false,
+                class: 'relocating-tag',
+                'data-relocating-tag': 'true',
+              },
+              () => t('relocatingTag'),
+            ),
+          ]
+        : []),
       ...(error || warning
         ? [
             h(error ? CircleX : TriangleAlert, {

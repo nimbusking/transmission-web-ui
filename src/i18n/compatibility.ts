@@ -16,6 +16,8 @@ const keys: Record<string, string> = {
   'New Trackers require separate appended groups on this connection': 'compat14',
   'Tracker list changed; reload before editing': 'compat15',
   'Saved Tracker list does not match; reload before editing': 'compat16',
+  'A background relocation is active for this task; wait for it to finish or cancel it first':
+    'compat17',
 };
 export function compatibilityMessage(message: string, t: (key: string) => string): string {
   return keys[message] ? t(keys[message]) : message;

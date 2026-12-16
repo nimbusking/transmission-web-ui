@@ -1,15 +1,31 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ArrowDownToLine, ArrowUpFromLine, HardDrive } from '@lucide/vue';
+import { ArrowDownToLine, ArrowUpFromLine, FolderSync, HardDrive } from '@lucide/vue';
 import { useI18n } from 'vue-i18n';
 import { useAppStore } from '../stores/app';
 import { formatBytes } from '../domain/torrents';
 import { nonnegativeNumber } from '../domain/status';
+import { summarizeRelocationBatches } from '../domain/relocation';
 import { version } from '../../package.json';
 const app = useAppStore(),
   { t } = useI18n();
 const connected = computed(() => app.ready && !app.stale && !app.connecting);
 const outdated = computed(() => app.stale || app.connecting);
+const relocationBadgeText = computed(() => {
+  const activeCount = app.activeRelocationJobs.length;
+  if (activeCount > 0) {
+    const activeBatches = summarizeRelocationBatches(app.relocationJobs).filter(
+      (b) => b.activeCount > 0,
+    );
+    const total = activeBatches.reduce((sum, b) => sum + b.totalCount, 0);
+    const done = activeBatches.reduce((sum, b) => sum + b.doneCount, 0);
+    if (total > 0) return t('relocationBadge', { done, total });
+    return t('relocationBadgeActive', { count: activeCount });
+  }
+  return app.helperState === 'offline'
+    ? `${t('relocations')} (${t('helperState_offline')})`
+    : t('relocations');
+});
 function bytes(value: unknown, rate = false) {
   const number = nonnegativeNumber(value);
   return number === undefined ? t('dataUnavailable') : formatBytes(number, rate);
@@ -49,6 +65,18 @@ const spaceHint = computed(() =>
       <span v-if="outdated && app.lastUpdated" class="statusbar-item statusbar-stale">{{
         t('stale')
       }}</span>
+      <button
+        v-if="app.showRelocationEntry"
+        type="button"
+        class="statusbar-item statusbar-relocation"
+        :class="{ 'is-offline': app.helperState === 'offline' }"
+        data-testid="statusbar-relocation"
+        :title="t('relocationPanelTitle')"
+        @click="app.setRelocationPanelOpen(true)"
+      >
+        <FolderSync :size="14" aria-hidden="true" />
+        <span>{{ relocationBadgeText }}</span>
+      </button>
     </div>
     <div class="statusbar-group statusbar-instance">
       <span class="statusbar-item connection">

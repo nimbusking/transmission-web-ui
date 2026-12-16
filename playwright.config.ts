@@ -5,6 +5,7 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535 || !/^[A-Za-z0-9_./-]
   throw new Error('Invalid test preview location');
 export default defineConfig({
   testDir: './tests/e2e',
+  testIgnore: process.env.TWUI_HELPER_LAB === '1' ? undefined : ['**/helper-lab.spec.ts'],
   fullyParallel: false,
   workers: 3,
   reporter: [

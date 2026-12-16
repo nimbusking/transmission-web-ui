@@ -15,6 +15,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:e2e:helper": "TWUI_HELPER_LAB=1 playwright test --config=playwright.helper.config.ts",
     "test:rpc": "node scripts/test-rpc.mjs",
     "test:installer": "bash tests/install/installer.test.sh && sh tests/install/embedded-helpers.test.sh",
     "test:installer:cwd": "sh tests/install/service-cwd.test.sh",
