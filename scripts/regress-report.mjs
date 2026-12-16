@@ -503,6 +503,12 @@ function renderNasAcceptanceSection(nasAcceptance, nasAboutScreenshot) {
   if (typeof nasAcceptance.counts?.torrents === 'number') {
     lines.push(`- 目标已有任务数：${nasAcceptance.counts.torrents}`);
   }
+  if (nasAcceptance.helper?.message) {
+    const tag = String(nasAcceptance.helper.status || 'info').toUpperCase();
+    lines.push(
+      `- 旁路服务探测：[${sanitizeText(tag)}] ${sanitizeText(nasAcceptance.helper.message)}`,
+    );
+  }
 
   if (nasAcceptance.cleanup && cleanupRemoved === false) {
     lines.push('');

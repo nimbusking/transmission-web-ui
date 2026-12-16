@@ -17,6 +17,79 @@ for (let i = 0; i < args.length; i += 2) {
 }
 const output = path.resolve(root, outputDirectory);
 await mkdir(output, { recursive: true });
+const helperConfigSource = await readFile('helper/config.go', 'utf8');
+const helperVersionMatch = /^\s*version\s*=\s*"([^"]+)"/m.exec(helperConfigSource);
+const helperApiMatch = /^\s*apiVersion\s*=\s*(\d+)/m.exec(helperConfigSource);
+if (!helperVersionMatch?.[1]) {
+  throw new Error('无法从 helper/config.go 解析 version 常量');
+}
+if (!helperApiMatch?.[1]) {
+  throw new Error('无法从 helper/config.go 解析 apiVersion 常量');
+}
+const helperVersion = helperVersionMatch[1];
+const helperApi = Number.parseInt(helperApiMatch[1], 10);
+if (!Number.isInteger(helperApi) || helperApi < 1) {
+  throw new Error(`helper/config.go 中的 apiVersion 无效：${helperApiMatch[1]}`);
+}
+const spkDistDir = path.join(root, 'packaging', 'spk', 'dist');
+let spkDistEntries;
+try {
+  spkDistEntries = await readdir(spkDistDir);
+} catch (error) {
+  if (error.code === 'ENOENT') {
+    throw new Error(
+      '未找到旁路服务 SPK 构建产物（packaging/spk/dist 不存在）。请先运行：sh packaging/spk/build.sh',
+    );
+  }
+  throw error;
+}
+const spkCandidates = spkDistEntries
+  .filter((name) => /^twui-helper-.+-x86_64\.spk$/.test(name))
+  .sort();
+if (spkCandidates.length === 0) {
+  throw new Error(
+    '未找到旁路服务 SPK 文件（packaging/spk/dist/twui-helper-*-x86_64.spk）。请先运行：sh packaging/spk/build.sh',
+  );
+}
+const escapedVersion = helperVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const versionPattern = new RegExp(`^twui-helper-${escapedVersion}(?:-[0-9]+)?-x86_64\\.spk$`);
+const matching = spkCandidates.filter((name) => versionPattern.test(name));
+if (matching.length === 0) {
+  throw new Error(
+    `packaging/spk/dist 中的 SPK 均不匹配 helper/config.go 版本 ${helperVersion}：${spkCandidates.join(', ')}。请先运行：sh packaging/spk/build.sh`,
+  );
+}
+if (matching.length > 1) {
+  throw new Error(
+    `packaging/spk/dist 中存在多个匹配版本 ${helperVersion} 的 SPK：${matching.join(', ')}。请清理旧产物后重试。`,
+  );
+}
+const spkFileName = matching[0];
+const spkSourcePath = path.join(spkDistDir, spkFileName);
+const spkShaSourcePath = `${spkSourcePath}.sha256`;
+let spkShaText;
+try {
+  spkShaText = await readFile(spkShaSourcePath, 'utf8');
+} catch (error) {
+  if (error.code === 'ENOENT') {
+    throw new Error(
+      `缺少 SPK 校验文件：${path.relative(root, spkShaSourcePath)}。请先运行：sh packaging/spk/build.sh`,
+    );
+  }
+  throw error;
+}
+const spkRecordedHash = spkShaText.trim().split(/\s+/)[0] || '';
+if (!/^[0-9a-f]{64}$/.test(spkRecordedHash)) {
+  throw new Error(`SPK 校验文件格式无效：${path.relative(root, spkShaSourcePath)}`);
+}
+const spkSha256 = createHash('sha256')
+  .update(await readFile(spkSourcePath))
+  .digest('hex');
+if (spkSha256 !== spkRecordedHash) {
+  throw new Error(
+    `SPK SHA256 校验不一致（${spkFileName}）：记录值 ${spkRecordedHash}，实际值 ${spkSha256}`,
+  );
+}
 execFileSync(process.execPath, ['scripts/build-installer.mjs'], { stdio: 'inherit' });
 if (!/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(version))
   throw new Error('Invalid release version');
@@ -61,6 +134,15 @@ await writeFile(
         versions: ['4.1.4-32', '4.1.5-33'],
         adapter: 'synocommunity.sh',
         deviceValidation: 'pending',
+      },
+      helper: {
+        package: 'twui-helper',
+        version: helperVersion,
+        api: helperApi,
+        file: spkFileName,
+        sha256: spkSha256,
+        arch: 'x86_64',
+        os_min: 'DSM 7.0-40000',
       },
     },
     null,
@@ -137,4 +219,6 @@ await writeFile(
   path.join(output, 'install-transmission-web-ui.sh.sha256'),
   `${createHash('sha256').update(bundled).digest('hex')}  install-transmission-web-ui.sh\n`,
 );
+await cp(spkSourcePath, path.join(output, spkFileName));
+await cp(spkShaSourcePath, path.join(output, `${spkFileName}.sha256`));
 console.log(`Release ready: ${archive}`);

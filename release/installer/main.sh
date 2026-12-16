@@ -202,7 +202,14 @@ rollback() {
   fi
   # Verify the old entry and read-only RPC, rather than reporting a successful copy as recovery.
   verify_endpoint "$(get old-entry-sha)" "$tx/old-web" || return 1
-  if [ -f "$tx/login-progress" ] && [ "$(get login-state)" = existing ]; then login_verify || return 1; fi
+  if [ -f "$tx/login-progress" ] && [ "$(get login-state)" = existing ]; then
+    login_attempt=0
+    while [ "$login_attempt" -lt 10 ]; do
+      if login_verify; then break; fi
+      sleep 1; login_attempt=$((login_attempt + 1))
+    done
+    [ "$login_attempt" -lt 10 ] || return 1
+  fi
   record status rolled-back
   rm -f "$backup_root/pending"
   log "已恢复原界面及服务接入，备份保留：$tx"

@@ -29,12 +29,12 @@
 
 ## 3. 安装器与登录入口模板
 
-- [ ] 3.1 `release/login-nginx.conf` 升级为 v2（D10）；v1 模板原样保存为识别资料，并在构建时内嵌。
-- [ ] 3.2 `release/installer/login-entry.sh`：识别 v1/v2；在同一事务内完成 v1→v2 升级与验证（网页 200、RPC 401、helper 健康路径 200 或 502）；回滚和 `--restore` 恢复事务前的版本。`install-login-entry.sh` 同步改用 v2。（V08）
-- [ ] 3.3 重新生成单文件安装器，确认 diff 只来自上述源文件。（V08）
-- [ ] 3.4 安装器测试与 NAS 模拟：v1→v2 升级、首次安装 v2、配置被篡改时拒绝、`nginx -t` 失败时回滚、`--restore`。（V08）
-- [ ] 3.5 `scripts/release.mjs`：发布附件加入 SPK 及其摘要，manifest 记录 helper 版本与 API 版本。
-- [ ] 3.6 `scripts/accept-nas.mjs`：增加只读 helper 探测，并报告结果分类。（V16）
+- [x] 3.1 `release/login-nginx.conf` 升级为 v2（D10）；v1 模板原样保存为识别资料，并在构建时内嵌。
+- [x] 3.2 `release/installer/login-entry.sh`：识别 v1/v2；在同一事务内完成 v1→v2 升级与验证（网页 200、RPC 401、helper 健康路径 200 或 502）；回滚和 `--restore` 恢复事务前的版本。`install-login-entry.sh` 同步改用 v2。（V08）
+- [x] 3.3 重新生成单文件安装器，确认 diff 只来自上述源文件。（V08）
+- [x] 3.4 安装器测试与 NAS 模拟：v1→v2 升级、首次安装 v2、配置被篡改时拒绝、`nginx -t` 失败时回滚、`--restore`。（V08）
+- [x] 3.5 `scripts/release.mjs`：发布附件加入 SPK 及其摘要，manifest 记录 helper 版本与 API 版本。
+- [x] 3.6 `scripts/accept-nas.mjs`：增加只读 helper 探测，并报告结果分类。（V16）
 
 ## 4. lab 环境
 
