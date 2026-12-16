@@ -109,7 +109,7 @@ twui-helper ──文件读写──> 已授权的共享文件夹
 | --- | --- | --- |
 | `helper` | 已全部下载完成且无错误、不在校验中；全部文件为完整的普通文件且大小一致；源目录和目标目录都在可用的授权根内；跨文件系统；目标没有同名顶层项；剩余空间不少于总量 + max(256 MiB, 1%) | 后台迁移 |
 | `native_same_fs` | 源目录和目标目录在同一文件系统（比较 `st_dev`） | 原生 `move:true`，瞬间改名 |
-| `unsupported` | 其他情况，并附 `reason` 代码：`incomplete`、`partial_selection`、`error`、`checking`、`source_outside_roots`、`target_outside_roots`、`root_unavailable`、`target_exists`、`no_space`、`missing_files`、`already_there`、`busy`（已有活动作业） | 显示原因；可选择改用原生移动（带阻塞警告），默认跳过 |
+| `unsupported` | 其他情况，并附 `reason` 代码：`incomplete`、`partial_selection`、`error`（仅 Transmission 本地错误 `error == 3`；`1`/`2` 为 Tracker 警告/错误，不影响数据，不拒绝）、`checking`、`source_outside_roots`、`target_outside_roots`、`root_unavailable`、`target_exists`、`no_space`、`missing_files`、`already_there`、`busy`（已有活动作业） | 显示原因；可选择改用原生移动（带阻塞警告），默认跳过 |
 
 预检同时返回总字节数和目标剩余空间。服务关闭（`enabled=false`）时所有项都返回 `unsupported/disabled`，前端回到原生流程。
 
@@ -149,7 +149,7 @@ queued → preflight → copying → publishing → switching → [verifying] �
   - 记录切换前是否在运行，执行 `torrent-stop` 并等待状态变为停止。
   - 执行 `torrent-set-location move:false`，读回确认目录。
 - **verifying**（可选）：`torrent-verify` 后等待完成。不完整时改回源目录并重新校验，作业判为失败，种子保持停止。
-- **starting**：按切换前的运行状态恢复，检查 `error == 0`。
+- **starting**：按切换前的运行状态恢复，检查没有本地错误（`error != 3`）。Tracker 警告/错误（`error` 为 1 或 2）与数据位置无关，只记入事件，不阻断完成或源文件清理。
 - **cleaning**（可选）：确认种子仍指向目标，只删除该种子自己的文件，再删除变空的目录（不删除 `@eaDir` 等非空目录）。删除失败计入 `done_with_warnings` 并列出残留文件。
 - **持久化**：每次阶段变化都以“写临时文件 → fsync → 改名”的方式落盘。复制进度每 2 s 落盘一次。
 - **重启对账**（沿用 PoC 并扩展）：

@@ -46,9 +46,30 @@ func (c *RPC) CheckCredentials(ctx context.Context, user, pass string) error {
 	return c.call(ctx, user, pass, "session-get", map[string]any{"fields": []string{"version"}}, nil)
 }
 
-func (c *RPC) call(ctx context.Context, user, pass, method string, args, out any) error {
+func validateRPCCall(method string, args any) error {
 	if !allowedMethods[method] {
 		return fmt.Errorf("rpc method %q is not allowed", method)
+	}
+	if method == "torrent-set-location" {
+		m, ok := args.(map[string]any)
+		if !ok {
+			return errors.New("torrent-set-location requires map arguments with move:false")
+		}
+		mv, present := m["move"]
+		if !present {
+			return errors.New("torrent-set-location must explicitly specify move:false")
+		}
+		mvBool, ok := mv.(bool)
+		if !ok || mvBool {
+			return errors.New("torrent-set-location is only permitted with move:false")
+		}
+	}
+	return nil
+}
+
+func (c *RPC) call(ctx context.Context, user, pass, method string, args, out any) error {
+	if err := validateRPCCall(method, args); err != nil {
+		return err
 	}
 	if args == nil {
 		args = map[string]any{}
@@ -111,22 +132,41 @@ func (c *RPC) call(ctx context.Context, user, pass, method string, args, out any
 	return fmt.Errorf("%s: session id negotiation failed", method)
 }
 
+// rpcWanted unmarshals elements of Transmission's torrent-get "wanted" field,
+// accepting both JSON integers (0/1, standard Transmission RPC) and booleans.
+type rpcWanted bool
+
+func (w *rpcWanted) UnmarshalJSON(b []byte) error {
+	var bv bool
+	if err := json.Unmarshal(b, &bv); err == nil {
+		*w = rpcWanted(bv)
+		return nil
+	}
+	var iv int
+	if err := json.Unmarshal(b, &iv); err == nil {
+		*w = rpcWanted(iv != 0)
+		return nil
+	}
+	return fmt.Errorf("invalid wanted value: %s", string(b))
+}
+
 type rpcFile struct {
 	Name   string `json:"name"`
 	Length int64  `json:"length"`
 }
 
 type rpcTorrent struct {
-	ID            int       `json:"id"`
-	Name          string    `json:"name"`
-	HashString    string    `json:"hashString"`
-	DownloadDir   string    `json:"downloadDir"`
-	Status        int       `json:"status"`
-	Error         int       `json:"error"`
-	ErrorString   string    `json:"errorString"`
-	LeftUntilDone int64     `json:"leftUntilDone"`
-	PercentDone   float64   `json:"percentDone"`
-	Files         []rpcFile `json:"files"`
+	ID            int         `json:"id"`
+	Name          string      `json:"name"`
+	HashString    string      `json:"hashString"`
+	DownloadDir   string      `json:"downloadDir"`
+	Status        int         `json:"status"`
+	Error         int         `json:"error"`
+	ErrorString   string      `json:"errorString"`
+	LeftUntilDone int64       `json:"leftUntilDone"`
+	PercentDone   float64     `json:"percentDone"`
+	Files         []rpcFile   `json:"files"`
+	Wanted        []rpcWanted `json:"wanted"`
 }
 
 const (
@@ -135,19 +175,53 @@ const (
 	statusChecking  = 2
 )
 
+// Transmission torrent-get "error" codes (libtransmission tr_stat_errtype).
+// Only trErrLocal (3) relates to local data/storage; 1 and 2 are tracker status.
+const (
+	trErrNone           = 0
+	trErrTrackerWarning = 1
+	trErrTrackerError   = 2
+	trErrLocal          = 3
+)
+
+func hasLocalError(t *rpcTorrent) bool {
+	return t != nil && t.Error == trErrLocal
+}
+
+func isTrackerError(t *rpcTorrent) bool {
+	return t != nil && (t.Error == trErrTrackerWarning || t.Error == trErrTrackerError)
+}
+
+var errTorrentNotFound = errors.New("torrent not found")
+
 func (c *RPC) Torrent(ctx context.Context, hash string, withFiles bool) (*rpcTorrent, error) {
+	list, err := c.Torrents(ctx, []string{hash}, withFiles)
+	if err != nil {
+		return nil, err
+	}
+	t, ok := list[hash]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", errTorrentNotFound, hash)
+	}
+	return t, nil
+}
+
+// Torrents fetches multiple torrents by hash in a single torrent-get call.
+func (c *RPC) Torrents(ctx context.Context, hashes []string, withFiles bool) (map[string]*rpcTorrent, error) {
 	fields := []string{"id", "name", "hashString", "downloadDir", "status", "error", "errorString", "leftUntilDone", "percentDone"}
 	if withFiles {
-		fields = append(fields, "files")
+		fields = append(fields, "files", "wanted")
 	}
 	var out struct {
 		Torrents []rpcTorrent `json:"torrents"`
 	}
-	if err := c.Call(ctx, "torrent-get", map[string]any{"ids": []string{hash}, "fields": fields}, &out); err != nil {
+	if err := c.Call(ctx, "torrent-get", map[string]any{"ids": hashes, "fields": fields}, &out); err != nil {
 		return nil, err
 	}
-	if len(out.Torrents) != 1 {
-		return nil, fmt.Errorf("torrent %s not found", hash)
+	res := make(map[string]*rpcTorrent, len(out.Torrents))
+	for i := range out.Torrents {
+		t := out.Torrents[i]
+		res[normalizeHash(t.HashString)] = &t
 	}
-	return &out.Torrents[0], nil
+	return res, nil
 }

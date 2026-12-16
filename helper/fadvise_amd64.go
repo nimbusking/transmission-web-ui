@@ -2,4 +2,4 @@
 
 package main
 
-const sysCopyFileRange = 326
+const sysFadvise64 = 221

@@ -1,14 +1,13 @@
-// Command trhelper is a PoC sidecar for Transmission on Synology DSM.
+// Command twui-helper is a loopback sidecar for Transmission on Synology DSM.
 // It copies torrent data across volumes outside the Transmission session
-// thread, then switches the torrent with set-location move:false.
+// thread, verifies SHA-256 readback, then switches the torrent via
+// torrent-set-location move:false.
 package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -17,38 +16,6 @@ import (
 	"syscall"
 	"time"
 )
-
-const (
-	version = "0.0.1-poc.3"
-	prefix  = "/transmission/helper/v1"
-)
-
-type Config struct {
-	Listen  string   `json:"listen"`
-	RPCURL  string   `json:"rpc_url"`
-	RPCUser string   `json:"rpc_user"`
-	RPCPass string   `json:"rpc_pass"`
-	Roots   []string `json:"roots"`
-	DataDir string   `json:"data_dir"`
-}
-
-func loadConfig(path string) (*Config, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	c := &Config{Listen: "127.0.0.1:9095", RPCURL: "http://127.0.0.1:9093/transmission/rpc"}
-	if err := json.Unmarshal(raw, c); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
-	}
-	if len(c.Roots) == 0 {
-		return nil, errors.New("config: roots must list at least one directory")
-	}
-	if c.DataDir == "" {
-		c.DataDir = filepath.Dir(path)
-	}
-	return c, nil
-}
 
 func main() {
 	configPath := flag.String("config", "config.json", "path to config.json")
@@ -63,20 +30,25 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	settings, err := newSettingsStore(filepath.Join(cfg.DataDir, "settings.json"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	rpc := newRPC(cfg.RPCURL, cfg.RPCUser, cfg.RPCPass)
+	auth := newAuthenticator(rpc)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
-	jobs, err := newJobStore(filepath.Join(cfg.DataDir, "jobs"), rpc, roots)
+	jobs, err := newJobStore(filepath.Join(cfg.DataDir, "jobs"), rpc, roots, settings)
 	if err != nil {
 		log.Fatal(err)
 	}
-	go jobs.run(ctx)
+	jobs.start(ctx)
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           newServer(rpc, roots, jobs),
+		Handler:           newAPIServer(auth, roots, settings, jobs),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
@@ -85,7 +57,9 @@ func main() {
 		defer cancel()
 		_ = srv.Shutdown(shutdownCtx)
 	}()
-	log.Printf("trhelper %s listening on %s, uid=%d gid=%d, roots=%v", version, cfg.Listen, os.Getuid(), os.Getgid(), roots.list)
+
+	log.Printf("%s %s (api v%d) listening on %s, uid=%d gid=%d, roots=%v",
+		serviceName, version, apiVersion, cfg.Listen, os.Getuid(), os.Getgid(), roots.list)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
