@@ -84,7 +84,7 @@
 - [x] 10.4 服务端：`acknowledged_at`、`state=attention`、`/relocations/{id}/ack`、`/relocations/clear`、`/relocations/batches` 分页、`/status.attention_jobs`；保留期 30 天 / 200 条，未确认异常作业不自动清理。（V18）
 - [x] 10.5 前端：面板分区（进行中 / 需要处理 / 最近完成）、历史分页、确认与清除、入口按需显示、无活动作业时不轮询。（V19）
 - [x] 10.6 SPK 版本 `1.0.0-0002`；Web UI 版本 2.2.1；文档与发行说明（Claude）。
-- [ ] 10.7 Claude 审查并复跑测试；`npm run regress -- --version 2.2.1 --release`。
+- [x] 10.7 Claude 审查并复跑测试；`npm run regress -- --version 2.2.1 --release`。
 - [ ] 10.8 用户 NAS 验收：安装器 2.2.0→2.2.1、SPK 0001→0002 保留配置；往 USB 盘不限速迁移时 Transmission 最大响应 < 2 s；迁移后文件继承 ACL；NAS 重启后套件自启；只读 `accept:nas`。（V20）
 
 ## 归档约束
