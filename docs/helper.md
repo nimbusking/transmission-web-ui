@@ -359,13 +359,10 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
 
 ### 7. 只读实机验收 `npm run accept:nas`（V16）
 
-- [ ] 在开发机对 NAS 运行只读验收：
+- [ ] 在开发机对 NAS 运行只读验收（运行后按提示输入用户名和密码，密码不回显，凭据不写入命令行、日志或报告）：
 
   ```sh
-  TWUI_NAS_URL=http://<NAS_IP>:9091/transmission/web/ \
-  TWUI_NAS_USER=<用户名> \
-  TWUI_NAS_PASSWORD=<密码> \
-  npm run accept:nas -- --expect-version 2.2.1
+  npm run accept:nas -- --url http://<NAS_IP>:9091 --expect 2.2.1
   ```
 
 - [ ] **预期**：全部检查项 PASS，报告输出旁路服务只读探测结果（`ready`），现有生产任务数与 Transmission 设置前后零变化。

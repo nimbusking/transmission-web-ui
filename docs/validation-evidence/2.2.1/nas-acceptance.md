@@ -33,4 +33,4 @@
 ## 未完成
 
 - NAS 重启后套件自动启动：用户决定暂不重启，待后续验证。
-- 只读 `npm run accept:nas -- --expect-version 2.2.1`：待用户执行。
+- 只读 `npm run accept:nas -- --url http://192.168.51.62:9091 --expect 2.2.1`：待用户执行。
