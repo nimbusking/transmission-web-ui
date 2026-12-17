@@ -345,4 +345,4 @@ npm run test:helper:lab              # Docker lab：真实 Transmission + nginx 
 - 同一时间只执行一个作业，批次内按顺序串行。
 - NTFS 等 FUSE 文件系统上不能保留 mtime（只影响时间戳，数据已校验）。
 - 授权根目录只能通过安装向导或 SSH 修改。
-- NAS 重启后套件自动启动尚未完成实机验证。
+- 进程被 `kill -9` 等方式异常终止后，DSM 是否自动拉起未验证（NAS 重启后自动启动已在 DS923+ 上验证）。
