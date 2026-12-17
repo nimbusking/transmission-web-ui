@@ -11,7 +11,7 @@ test('production UI records, downloads and replays a pause without developer cap
 }, info) => {
   test.skip(
     !hasReplayBuildArtifacts(false),
-    'Requires replay build (npm run test:diagnostics:replay)',
+    'Requires a replay build matching the preview build (npm run test:diagnostics:replay)',
   );
   let status = 4;
   await page.route('**/rpc', (route) => {

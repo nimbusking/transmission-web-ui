@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
@@ -73,10 +73,49 @@ export function hasPreviewReplayHtml(previewDir = process.env.TWUI_PREVIEW_DIR |
   return existsSync(path.resolve(previewDir, 'replay.html'));
 }
 
-export function hasReplayBuildArtifacts(requireFaultBuild = false): boolean {
+function readDiagnosticsManifest(dir: string): { commit: string; version: string } | null {
+  try {
+    const parsed: unknown = JSON.parse(
+      readFileSync(path.resolve(dir, 'diagnostics-manifest.json'), 'utf8'),
+    );
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const { commit, version } = parsed as { commit?: unknown; version?: unknown };
+    if (typeof commit !== 'string' || !commit || typeof version !== 'string' || !version) {
+      return null;
+    }
+    return { commit, version };
+  } catch {
+    return null;
+  }
+}
+
+export function hasReplayBuildArtifacts(
+  requireFaultBuild = false,
+  previewDir = process.env.TWUI_PREVIEW_DIR || 'dist',
+): boolean {
   if (!existsSync(path.resolve('artifacts/replay-build/replay.html'))) return false;
-  if (requireFaultBuild && !existsSync(path.resolve('artifacts/replay-fault-build/replay.html'))) {
+  const previewManifest = readDiagnosticsManifest(previewDir);
+  const replayManifest = readDiagnosticsManifest('artifacts/replay-build');
+  if (
+    !previewManifest ||
+    !replayManifest ||
+    replayManifest.commit !== previewManifest.commit ||
+    replayManifest.version !== previewManifest.version
+  ) {
     return false;
+  }
+  if (requireFaultBuild) {
+    if (!existsSync(path.resolve('artifacts/replay-fault-build/replay.html'))) {
+      return false;
+    }
+    const faultManifest = readDiagnosticsManifest('artifacts/replay-fault-build');
+    if (
+      !faultManifest ||
+      faultManifest.commit !== previewManifest.commit ||
+      faultManifest.version !== previewManifest.version
+    ) {
+      return false;
+    }
   }
   return true;
 }

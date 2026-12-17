@@ -11,7 +11,7 @@ test('controlled state defect is reproduced on original build and corrected by c
 }, info) => {
   test.skip(
     !hasPreviewReplayHtml() || !hasReplayBuildArtifacts(true),
-    'Requires replay and fault builds (npm run test:diagnostics:replay)',
+    'Requires replay and fault builds matching the preview build (npm run test:diagnostics:replay)',
   );
   let status = 4;
   await page.route('**/rpc', async (route) => {
