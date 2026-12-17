@@ -6,7 +6,7 @@ set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 PKG="twui-helper"
-VERSION="1.0.0-0002"
+VERSION="1.0.0-0003"
 ARCH="x86_64"
 OUT="$HERE/dist"
 WORK="$(mktemp -d)"

@@ -87,6 +87,13 @@
 - [x] 10.7 Claude 审查并复跑测试；`npm run regress -- --version 2.2.1 --release`。
 - [ ] 10.8 用户 NAS 验收：安装器 2.2.0→2.2.1、SPK 0001→0002 保留配置；往 USB 盘不限速迁移时 Transmission 最大响应 < 2 s；迁移后文件继承 ACL；NAS 重启后套件自启；只读 `accept:nas`。（V20）（2026-12-17 已完成升级、延迟、ACL 与 `accept:nas`；重启自启待执行）
 
+
+## 11. 运行期间日志轮转（SPK 1.0.0-0003）
+
+- [x] 11.1 服务按大小轮转日志（10 MiB，保留一份 `.1`），写入前读取真实大小，轮转失败不丢日志；`-log-file`、`-log-max-bytes` 参数；单元测试含外部追加、改名失败与并发写入（agy）。
+- [x] 11.2 启停脚本传入 `-log-file`，崩溃输出写入 `twui-helper.stderr.log`，启动失败只附本次新增输出；卸载清理新增文件；`test.sh` 增加运行期轮转场景（agy）。
+- [x] 11.3 SPK 构建号 `1.0.0-0003`；更新 `docs/helper.md`、`helper/README.md`、设计 D9（Claude）。
+
 ## 归档约束
 
 本变更的 `release-installation` 为 ADDED 增量，依赖基础规格。须待 `rebuild-transmission-web-ui` 与 `integrate-release-installer` 归档后才能归档。

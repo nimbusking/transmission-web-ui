@@ -22,15 +22,34 @@ case "$1" in
             log_msg "启动失败：配置文件不存在（$CONFIG），请检查配置或重新安装套件。"
             exit 1
         fi
-        # Rotate log when larger than 10 MiB (keep one .1 backup).
+        # Rotate log when >= 10 MiB (keep one .1 backup).
         if [ -f "$LOGFILE" ]; then
             log_size="$(wc -c < "$LOGFILE" | tr -d '[:space:]')"
-            if [ -n "$log_size" ] && [ "$log_size" -gt 10485760 ]; then
+            if [ -n "$log_size" ] && [ "$log_size" -ge 10485760 ]; then
                 mv -f "$LOGFILE" "$LOGFILE.1"
             fi
         fi
+        # Rotate stderr log when larger than 1 MiB (keep one .1 backup).
+        if [ -f "$STDERRFILE" ]; then
+            stderr_size="$(wc -c < "$STDERRFILE" | tr -d '[:space:]')"
+            if [ -n "$stderr_size" ] && [ "$stderr_size" -gt 1048576 ]; then
+                mv -f "$STDERRFILE" "$STDERRFILE.1"
+            fi
+        fi
+        # Record byte offset after any rotation so startup failure only reports new stderr output.
+        stderr_offset=0
+        if [ -f "$STDERRFILE" ]; then
+            stderr_offset="$(wc -c < "$STDERRFILE" | tr -d '[:space:]')"
+            case "$stderr_offset" in
+                ''|*[!0-9]*) stderr_offset=0 ;;
+            esac
+        fi
 
-        nohup "$BIN" -config "$CONFIG" >> "$LOGFILE" 2>&1 </dev/null &
+        if [ -n "${TWUI_LOG_MAX_BYTES:-}" ]; then
+            nohup "$BIN" -config "$CONFIG" -log-file "$LOGFILE" -log-max-bytes "$TWUI_LOG_MAX_BYTES" >> "$STDERRFILE" 2>&1 </dev/null &
+        else
+            nohup "$BIN" -config "$CONFIG" -log-file "$LOGFILE" >> "$STDERRFILE" 2>&1 </dev/null &
+        fi
         echo $! > "$PIDFILE"
 
         has_http_client=0
@@ -70,6 +89,19 @@ case "$1" in
             fi
         fi
         rm -f "$PIDFILE"
+        if [ -f "$STDERRFILE" ]; then
+            stderr_after="$(wc -c < "$STDERRFILE" | tr -d '[:space:]')"
+            case "$stderr_after" in
+                ''|*[!0-9]*) stderr_after=0 ;;
+            esac
+            if [ "$stderr_after" -gt "$stderr_offset" ]; then
+                stderr_new="$(tail -c +$((stderr_offset + 1)) "$STDERRFILE" 2>/dev/null | tail -n 20)"
+                if [ -n "$stderr_new" ]; then
+                    log_msg "stderr 最近输出（最多 20 行）："
+                    printf '%s\n' "$stderr_new" >> "$LOGFILE"
+                fi
+            fi
+        fi
         log_msg "启动失败：服务未能通过健康检查或已退出，请查看上方错误日志（例如端口被占用或配置无效）。"
         exit 1
         ;;

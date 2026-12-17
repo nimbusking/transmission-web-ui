@@ -144,7 +144,7 @@ Use the **Release attachment**, which embeds the complete offline package. The s
 
 **Synology login page and helper route:** Starting with `2.0.0-installer.5`, the default `--login-page auto` uses DSM's system nginx for supported SynoCommunity 4.1.4-32 / 4.1.5-33 installations originally using port 9091 with authentication enabled. The browser entry stays on 9091 and RPC moves to 9093; existing credentials are retained. Starting with `2.2.1`, the login entry template upgrades to v2 (adding the same-origin `/transmission/helper/` route); re-running the installer upgrades existing v1 entries automatically and rolls back to v1 on failure. Docker does not receive this login proxy automatically. See the [integrated installer guide](docs/integrated-installer.md) for details (Chinese).
 
-**Optional DSM background relocation package (SPK):** Starting with 2.2.1, GitHub Releases also include `twui-helper-1.0.0-0002-x86_64.spk`. The integrated installer does not install it; see the next section.
+**Optional DSM background relocation package (SPK):** Starting with 2.2.1, GitHub Releases also include the `twui-helper` SPK (currently `twui-helper-1.0.0-0003-x86_64.spk`, shipped with 2.2.2). The integrated installer does not install it; see the next section.
 
 <a id="helper-install"></a>
 
@@ -161,10 +161,10 @@ Use the **Release attachment**, which embeds the complete offline package. The s
 **Installation:**
 
 1. **Upgrade the integrated installer to 2.2.1 or later** (previous section). A v1 login entry is upgraded to v2 in the same run and rolled back automatically on failure; an existing v2 entry needs no Transmission restart.
-2. Download `twui-helper-1.0.0-0002-x86_64.spk` and its `.sha256` from [Releases](https://github.com/nimbusking/transmission-web-ui/releases) and verify:
+2. Download `twui-helper-1.0.0-0003-x86_64.spk` and its `.sha256` from [Releases](https://github.com/nimbusking/transmission-web-ui/releases) and verify:
 
    ```sh
-   sha256sum -c twui-helper-1.0.0-0002-x86_64.spk.sha256
+   sha256sum -c twui-helper-1.0.0-0003-x86_64.spk.sha256
    ```
 
 3. Open DSM **Package Center → Manual Install** and upload the `.spk`. It is an unsigned third-party package; DSM shows a warning, so confirm after checking the SHA256.
@@ -447,7 +447,7 @@ Detailed references below are currently maintained in Chinese. This English READ
 - [Integrated installer options and restore](docs/integrated-installer.md)
 - [Synology packages and containers](docs/synology.md)
 - [Synology helper service and background relocation](docs/helper.md) · [twui-helper technical guide](helper/README.md)
-- Release notes: [2.2.1](docs/release-2.2.1.md) · [2.1.3](docs/release-2.1.3.md) · [2.1.2](docs/release-2.1.2.md) · [2.1.1](docs/release-2.1.1.md) · [2.1.0](docs/release-2.1.0.md); full history in [Release milestones](docs/milestones.en.md)
+- Release notes: [2.2.2](docs/release-2.2.2.md) · [2.2.1](docs/release-2.2.1.md) · [2.1.3](docs/release-2.1.3.md) · [2.1.2](docs/release-2.1.2.md) · [2.1.1](docs/release-2.1.1.md) · [2.1.0](docs/release-2.1.0.md); full history in [Release milestones](docs/milestones.en.md)
 - [Local diagnostics and replay](docs/diagnostics.md) · [User troubleshooting checklist](docs/diagnostics-self-check.md)
 - [Migration and storage semantics](docs/migration.md)
 - [Architecture](docs/architecture.md) · [Theme design](docs/theme-design.md)

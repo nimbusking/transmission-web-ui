@@ -22,6 +22,8 @@ func main() {
 	configPath := flag.String("config", "config.json", "path to config.json")
 	initConfigPath := flag.String("init-config", "", "initialize config.json from wizard environment variables if absent")
 	upgradeConfigPath := flag.String("upgrade-config", "", "update config.json from non-empty wizard environment variables")
+	logFilePath := flag.String("log-file", "", "path to log file with automatic size-based rotation")
+	logMaxBytes := flag.Int64("log-max-bytes", defaultLogMaxBytes, "maximum log file size in bytes before rotation")
 	flag.Parse()
 
 	if *initConfigPath != "" && *upgradeConfigPath != "" {
@@ -43,7 +45,21 @@ func main() {
 		return
 	}
 
+	if *logMaxBytes <= 0 {
+		fmt.Fprintf(os.Stderr, "invalid -log-max-bytes %d: must be positive\n", *logMaxBytes)
+		os.Exit(1)
+	}
+
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
+	if *logFilePath != "" {
+		rf, err := newRotatingFile(*logFilePath, *logMaxBytes)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "open log file %s: %v\n", *logFilePath, err)
+			os.Exit(1)
+		}
+		defer rf.Close()
+		log.SetOutput(rf)
+	}
 
 	cfg, err := loadConfig(*configPath)
 	if err != nil {

@@ -34,6 +34,8 @@ rm -f "$SYNOPKG_PKGVAR/config.json" \
       "$SYNOPKG_PKGVAR/settings.json.tmp" \
       "$SYNOPKG_PKGVAR/twui-helper.log" \
       "$SYNOPKG_PKGVAR/twui-helper.log.1" \
+      "$SYNOPKG_PKGVAR/twui-helper.stderr.log" \
+      "$SYNOPKG_PKGVAR/twui-helper.stderr.log.1" \
       "$SYNOPKG_PKGVAR/twui-helper.pid"
 rm -rf "$SYNOPKG_PKGVAR/jobs"
 exit 0
