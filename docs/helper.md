@@ -30,7 +30,7 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
 `twui-helper` 是一个只依赖 Go 标准库、仅监听本机回环地址（`127.0.0.1:9095`）的独立非 root 群晖套件进程：
 
 1. **只读预检**：在 Web UI 确认移动前，服务检查任务状态、文件完整性、授权根目录、目标同名冲突、可用空间及源/目标是否跨文件系统（对比 `st_dev`）。同盘任务直接交回 Transmission 原生瞬时改名；跨盘完整任务由后台服务接管。
-2. **后台复制与读回校验**：按 4 MiB 块流式复制到目标暂存路径（`<顶层名>.twui-partial`），边写边计算 SHA-256；写完后执行 `fsync` 并尽量丢弃页面缓存（`posix_fadvise(POSIX_FADV_DONTNEED)`），再读回整份数据比对 SHA-256。整个复制过程完全独立于 Transmission 进程，关闭网页也会继续。
+2. **后台复制与读回校验**：按 4 MiB 块流式复制到目标暂存路径（`<顶层名>.twui-partial`），边写边计算 SHA-256；每写入 32 MiB 就刷一次盘并丢弃这一段的页面缓存，避免大批待写数据堆到最后一次性写入外接 NTFS 盘（ntfs-3g）而卡住 Transmission；写完后执行 `fsync` 并尽量丢弃页面缓存（`posix_fadvise(POSIX_FADV_DONTNEED)`），再读回整份数据比对 SHA-256。新文件不修改权限，按目标目录继承共享文件夹的 ACL。整个复制过程完全独立于 Transmission 进程，关闭网页也会继续。
 3. **无覆盖发布与短暂切换**：逐个确认目标目录不存在同名项后再改名发布；随后短暂停止该种子、仅调用 `torrent-set-location`（强制 `move: false`）切换路径、读回确认目录、可选执行 `torrent-verify`、恢复切换前的运行状态，最后按选项删除该种子对应的源文件。
 
 ### 实机对比数据（DS923+ PoC）
@@ -52,7 +52,7 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
 
 - **系统与架构**：Synology DSM **7.0 及以上**（`os_min_ver="7.0-40000"`），**仅支持 x86_64**（不发布 arm64）。
 - **Web UI 部署方式**：必须使用本项目一体化安装器配置的 **DSM 登录入口模式**（系统 nginx 监听 9091，Transmission RPC 在 9093），且登录入口 nginx 模板必须为 **v2**（含 `/transmission/helper/` 同源路由）。
-  - 如果您当前已安装 2.1.x 的旧版登录入口（模板 v1），直接下载 2.2.0 版的 `install-transmission-web-ui.sh` 重新执行安装，安装器会在同一事务内自动把 v1 升级为 v2；若升级验证失败会自动回滚回 v1。
+  - 如果您当前已安装 2.1.x 的旧版登录入口（模板 v1），直接下载 2.2.1 版的 `install-transmission-web-ui.sh` 重新执行安装，安装器会在同一事务内自动把 v1 升级为 v2；若升级验证失败会自动回滚回 v1。
   - 未安装 `twui-helper` 套件时，v2 模板的 `/transmission/helper/` 返回 502，不影响网页和 RPC，Web UI 显示“未安装”并保持原生移动（附 D12 原生保护）。
 - **不支持的环境**：Docker 容器部署、仅 XDG 接入而未启用登录入口 nginx 的部署、非群晖 Linux 均不支持旁路服务；这些环境下 Web UI 会显示后台迁移不可用。
 
@@ -64,14 +64,14 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
 
 `twui-helper` 作为独立 SPK 附件发布，**不由一体化安装器自动安装**，需在套件中心手动安装：
 
-1. 先升级一体化安装器至 **2.2.0** 或以上，确保登录入口 nginx 模板已更新为 v2（见[一体化安装器](integrated-installer.md)）。
+1. 先升级一体化安装器至 **2.2.1** 或以上，确保登录入口 nginx 模板已更新为 v2（见[一体化安装器](integrated-installer.md)）。
 2. 在 [GitHub Releases](https://github.com/nimbusking/transmission-web-ui/releases) 下载对应版本的 SPK 与校验文件：
-   - `twui-helper-1.0.0-0001-x86_64.spk`
-   - `twui-helper-1.0.0-0001-x86_64.spk.sha256`
+   - `twui-helper-1.0.0-0002-x86_64.spk`
+   - `twui-helper-1.0.0-0002-x86_64.spk.sha256`
 3. （推荐）在电脑或 NAS SSH 中校验 SHA256：
 
    ```sh
-   sha256sum -c twui-helper-1.0.0-0001-x86_64.spk.sha256
+   sha256sum -c twui-helper-1.0.0-0002-x86_64.spk.sha256
    ```
 
 4. 打开 DSM **套件中心 → 手动安装**，上传 `.spk` 文件。由于属于未签名的第三方套件，DSM 会弹出提示，核对 SHA256 无误后确认继续。
@@ -163,9 +163,27 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
 | `already_there` | 已在目标目录中 | 任务当前保存目录与目标目录相同 | 无需迁移 |
 | `busy` | 已有活动迁移作业 | 该种子已有尚未结束的后台迁移作业 | 打开迁移面板查看当前作业进度，或等待其完成 |
 
-### 迁移面板阶段含义（D7）
+### 迁移面板与记录归档
 
-通过工具栏 **后台迁移** 按钮或状态栏徽标（如 `迁移 2/5`）可随时展开或收起迁移面板。作业状态机包含以下阶段：
+**入口按需显示**：
+
+- 状态栏徽标只在需要时出现：有作业进行中时显示 `迁移 2/5`；只剩需要处理的异常作业时显示 `迁移 · 1 项需处理`；一批作业全部完成后显示“迁移完成”约 5 秒再自动隐藏。空闲时不显示。
+- 工具栏 **后台迁移** 按钮在服务就绪或离线时显示，可随时打开面板查看历史；在设置里关闭“启用后台迁移”后隐藏，但只要还有进行中或需要处理的作业，就继续显示。
+- 设置页的“查看迁移任务”按钮始终可以打开面板。
+
+**面板分区**：
+
+- **进行中**：活动作业按批次显示在最上面，带进度、速度、预计剩余时间和取消按钮。
+- **需要处理**：以失败、待核对或有残留文件结束的作业，显示原因、任务当前目录和需要人工处理的路径。处理完后点 **知道了**，它才会移入普通记录。这类记录不会被自动清理。
+- **最近完成**：24 小时内结束的批次，每个批次折叠成一行（时间、目标目录、完成情况），点开可查看各个作业。
+- **历史记录**：更早的批次分页查看，每页 20 个批次，点 **加载更多** 继续翻页。
+- **清除已完成**：确认后删除已完成、已取消和已确认的异常记录；未确认的异常作业保留。
+
+**自动保留期**：服务端最多保留最近 30 天、200 条已结束作业，超出的自动删除；未点“知道了”的异常作业不受限制。没有作业进行时，面板不会周期性地向服务查询。
+
+### 作业阶段含义（D7）
+
+作业状态机包含以下阶段：
 
 | 阶段 | 界面显示 | 说明 | 是否可取消 |
 | --- | --- | --- | --- |
@@ -178,7 +196,7 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
 | `starting` | 正在恢复状态 | 按切换前的运行状态恢复做种/暂停，检查无本地错误 | 否 |
 | `cleaning` | 正在清理源文件 | （勾选删除源文件时）确认种子指向新目录后，仅删除该种子文件与变空目录 | 否 |
 | `done` | 已完成 | 全部步骤成功完成 | 终态 |
-| `done_with_warnings` | 已完成（有警告） | 迁移与切换成功，但存在非致命警告 | 终态 |
+| `done_with_warnings` | 已完成（有残留） | 迁移与切换成功，但部分源文件未能删除 | 终态 |
 | `failed` | 失败 | 执行失败（切换前失败或校验失败已回滚，源数据完好） | 终态 |
 | `cancelled` | 已取消 | 用户主动取消，已清理暂存文件，种子未受影响 | 终态 |
 | `needs_review` | 待核对 | 切换期间或切换后出现异常，需人工核对 | 终态 |
@@ -187,11 +205,10 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
 
 ### 异常终态处理指引
 
-- **`done_with_warnings`（已完成但有警告）**：
-  - 种子已安全切换到新目录并恢复运行。常见原因包括：
-    1. 外接 USB NTFS 盘上 `utimes` 返回 `EPERM` 导致文件修改时间未能保留（属正常现象，不影响数据；若 Transmission 重启可能会对分块补检）。
-    2. 源文件清理阶段部分文件或目录未能删除（例如包含 `@eaDir` 等系统目录或权限受限）。
-  - **处理方式**：展开作业“详情与事件”，如列出“需人工处理的路径”，确认种子在新目录运行正常后在 File Station 手动删除残留源文件即可。
+- **修改时间未能保留（作业仍为 `done`）**：外接 USB NTFS 盘上，套件用户无权修改文件时间（`chtimes` 返回 `operation not permitted`），目标文件的修改时间会变成复制时的时间。面板显示“目标盘不支持保留文件修改时间（常见于 NTFS/USB），不影响数据完整性”，原始英文可在鼠标悬停提示中查看。数据已通过 SHA-256 读回核对，无需处理。
+- **`done_with_warnings`（已完成，有残留）**：
+  - 种子已安全切换到新目录并恢复运行，但源文件清理阶段部分文件或目录未能删除（例如权限受限，或源目录在清理时不可用）。
+  - **处理方式**：在“需要处理”里查看“需人工处理的路径”，确认种子在新目录运行正常后，在 File Station 手动删除残留源文件，再点 **知道了**。
 - **`failed`（失败）**：
   - 发生在 `switching` 之前，或勾选的 `verifying` 发现数据不完整并已自动回滚回源目录（此时种子保持暂停）。
   - **处理方式**：查看作业错误原因和事件记录；排查空间、权限或外接盘连接后可重新发起。若因复制中途拔出 USB 盘导致暂存未能自动清理，请按事件提示路径在 File Station 删除对应的 `.twui-partial`。
@@ -211,7 +228,21 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
 - **复制限速（MiB/s）**：允许范围 `0`–`10000`，`0` 表示不限速。修改后对当前正在复制的作业也会动态生效，可用于降低对 NAS 磁盘 I/O 或影音播放的影响。
 - **默认删除源文件**：控制“更改目录”弹窗中“完成后删除源文件”复选框的默认勾选状态（默认为开启，每次提交仍可单独取消勾选）。
 
-> 为保证安全边界，**授权根目录列表与 RPC 账号不提供网页修改接口**；如需调整，请通过套件升级向导或 SSH 编辑 `/var/packages/twui-helper/var/config.json` 后在套件中心重启套件。
+> 为保证安全边界，**授权根目录列表与 RPC 账号不提供网页修改接口**。授权根目录按前缀生效，已授权目录下的子目录无需再添加。
+
+**新增授权根目录**（例如另一个共享文件夹或另一块 USB 盘）需要两步：
+
+1. 在“控制面板 → 共享文件夹 → 编辑 → 权限 → 系统内部用户”中给 `twui-helper` 勾选“可读写”。
+2. 通过 SSH 更新根目录列表。以下命令以套件用户身份运行套件自带的配置更新功能，`config.json` 的属主与 600 权限保持不变；`wizard_roots` 会**整体替换**原列表，需要把原有目录一并写上：
+
+   ```sh
+   sudo -u twui-helper env wizard_roots='/volume1/video,/volumeUSB1/usbshare1-2,/volume1/music' \
+     /var/packages/twui-helper/target/bin/twui-helper \
+     -upgrade-config /var/packages/twui-helper/var/config.json
+   sudo synopkg restart twui-helper
+   ```
+
+套件升级向导也能替换根目录列表，但它只在安装更高版本的 SPK 时出现，日常调整请使用上面的方法。
 
 ---
 
@@ -276,7 +307,7 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
 | 根目录显示 `权限不足（denied）` | 套件用户 `twui-helper` 对该共享文件夹没有读写权限 | 控制面板 → 共享文件夹 → 编辑 → 权限 → 下拉选择 **系统内部用户** → 给 `twui-helper` 勾选“可读写”并保存；确认父目录 ACL 未显式拒绝 |
 | 根目录显示 `不存在或未挂载（missing）` | 路径拼写错误、目录尚未创建，或 USB 盘未接入/盘符变化 | 检查 `df -h` 确认实际挂载点；插好 USB 盘或通过升级向导更正路径后重试 |
 | 浏览器或健康接口返回 **502** | 登录入口 nginx 模板已是 v2，但 `twui-helper` 套件未安装或已停止 | 若需使用后台迁移，请在套件中心安装或启动 `Transmission Web UI Helper`；502 不影响网页访问和 Transmission RPC |
-| 浏览器或健康接口返回 **404** | 登录入口仍为旧版 v1 模板，或当前并非登录入口部署 | 群晖登录入口用户重新运行 2.2.0 整合安装器即可自动从 v1 升级到 v2 |
+| 浏览器或健康接口返回 **404** | 登录入口仍为旧版 v1 模板，或当前并非登录入口部署 | 群晖登录入口用户重新运行 2.2.1 整合安装器即可自动从 v1 升级到 v2 |
 | 设置页显示 `认证失败（unauthorized / 401）` | Transmission RPC 密码变更，或 `config.json` 中凭据有误 | 通过套件升级向导更新 RPC 用户名/密码，或退出 Web UI 后用正确凭据重新登录 |
 | 作业进行中出现“后台服务离线”提示 | 服务被停止或重启中 | 无需重复提交，保持面板即可；在套件中心重新启动套件后，服务会自动对账并继续未完成作业 |
 | 种子带有 Tracker 错误/警告（黄色或红色 Tracker 提示） | Tracker 超时或返回错误（Transmission `error == 1` 或 `2`） | **不影响后台迁移**：此类错误与本地数据无关，预检不会拒绝，迁移与源文件清理也会正常完成，事件中会如实记录 |
@@ -287,16 +318,16 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
 
 ## NAS 实机验收清单（V14–V16）
 
-以下清单供用户在真实群晖 NAS 上按顺序手工验收并记录证据（建议保存到 `docs/validation-evidence/2.2.0/`）。**切勿使用生产下载任务做迁移测试，请先创建独立测试目录与测试种子。**
+以下清单供用户在真实群晖 NAS 上按顺序手工验收并记录证据（建议保存到 `docs/validation-evidence/2.2.1/`）。**切勿使用生产下载任务做迁移测试，请先创建独立测试目录与测试种子。**
 
 ### 1. 整合安装器 v1 → v2 升级（V08 / V16）
 
-- [ ] 下载 2.2.0 `install-transmission-web-ui.sh` 与 `.sha256`，校验通过后执行 `sudo sh install-transmission-web-ui.sh --check` 与 `sudo sh install-transmission-web-ui.sh`。
+- [ ] 下载 2.2.1 `install-transmission-web-ui.sh` 与 `.sha256`，校验通过后执行 `sudo sh install-transmission-web-ui.sh --check` 与 `sudo sh install-transmission-web-ui.sh`。
 - [ ] **预期**：若原有 9091 登录入口为 v1，自动在同一事务升级为 v2，记录备份目录，不重启 Transmission；未安装 SPK 时 `curl -i http://127.0.0.1:9091/transmission/helper/v1/health` 返回 **502**（不能是 404），网页 200 且 RPC 正常。
 
 ### 2. SPK 安装与权限检查（V14 / V16）
 
-- [ ] 校验 `twui-helper-1.0.0-0001-x86_64.spk.sha256`，在套件中心手动安装，填写 RPC 凭据及测试授权根目录（如 `/volume1/video,/volumeUSB1/usbshare1-2`）。
+- [ ] 校验 `twui-helper-1.0.0-0002-x86_64.spk.sha256`，在套件中心手动安装，填写 RPC 凭据及测试授权根目录（如 `/volume1/video,/volumeUSB1/usbshare1-2`）。
 - [ ] **预期**：套件中心显示运行中；SSH 检查 `ps -o user,pid,args | grep [t]wui-helper` 运行用户为 `twui-helper`（非 root）；`sudo ls -l /var/packages/twui-helper/var/config.json` 权限为 `-rw-------`（600）；`curl -s http://127.0.0.1:9095/transmission/helper/v1/health` 返回 `{"service":"twui-helper","version":"1.0.0","api":1}`。
 
 ### 3. 共享文件夹授权（V16）
@@ -309,7 +340,9 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
 
 - [ ] 创建独立测试种子（例如 200 MiB–1 GiB 的合成随机文件），添加到 Transmission 校验完成并做种。
 - [ ] 在 Web UI 选中该测试种子 → **更改目录** → 选择另一存储卷/USB 目标目录 → 勾选“将文件移动到新目录”“切换后完整校验”“完成后删除源文件”。
-- [ ] **预期**：预检将其归入“后台迁移”分组；确认后自动打开迁移面板，实时显示复制字节、速度与阶段；迁移期间刷新列表、打开设置、切换任务详情均即时响应；最终作业进入 `done`（或 NTFS 盘因修改时间提示进入 `done_with_warnings`），种子位于新目录正常做种，源文件已删除且无 `.twui-partial` 残留。
+- [ ] **预期**：预检将其归入“后台迁移”分组；确认后自动打开迁移面板，实时显示复制字节、速度与阶段；迁移期间刷新列表、打开设置、切换任务详情均即时响应；最终作业进入 `done`（NTFS 盘上会附带“无法保留修改时间”的说明，属正常），种子位于新目录正常做种，源文件已删除且无 `.twui-partial` 残留。
+- [ ] 迁往 btrfs 卷时，SSH 检查目标文件 `ls -l` 带 `+`、`sudo synoacltool -get <文件>` 显示继承的 ACL（不是 `It's Linux mode`）。
+- [ ] **不限速**迁移约 1 GiB 到外接 USB NTFS 盘，期间用脚本每 0.2 s 调用一次 `session-get`：最大响应应低于 2 s；作业详情中的 `rpc_latency.over_2s` 为 0。
 
 ### 5. 复制中取消（V16）
 
@@ -332,13 +365,13 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
   TWUI_NAS_URL=http://<NAS_IP>:9091/transmission/web/ \
   TWUI_NAS_USER=<用户名> \
   TWUI_NAS_PASSWORD=<密码> \
-  npm run accept:nas -- --expect-version 2.2.0
+  npm run accept:nas -- --expect-version 2.2.1
   ```
 
 - [ ] **预期**：全部检查项 PASS，报告输出旁路服务只读探测结果（`ready`），现有生产任务数与 Transmission 设置前后零变化。
 
 ### 8. 升级保留配置与卸载边界（V14 / V16）
 
-- [ ] 在套件中心手动安装同版本或新版本 SPK，升级向导所有字段留空。
+- [ ] 在套件中心手动安装更高构建号的 SPK（例如从 `1.0.0-0001` 升级到 `1.0.0-0002`），升级向导所有字段留空。
 - [ ] **预期**：`config.json`、`settings.json` 与共享文件夹权限均保持不变，服务正常启动。
 - [ ] 如需验收卸载：在套件中心卸载 `Transmission Web UI Helper`，验证 `/var/packages/twui-helper/var/` 私有数据已清理、共享文件夹中的测试数据与生产任务完好，且 Web UI 平滑退回原生移动。最后清理测试种子与测试目录。

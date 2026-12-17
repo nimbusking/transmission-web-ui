@@ -26,6 +26,7 @@ export type HelperSettingsPatch = Partial<HelperSettings>;
 export interface HelperStatus extends HelperHealth, HelperSettings {
   roots: HelperRootStatus[];
   active_jobs: number;
+  attention_jobs: number;
 }
 
 export type PreflightRoute = 'helper' | 'native_same_fs' | 'unsupported';
@@ -114,6 +115,34 @@ export interface RelocationJobSummary {
   copy_finished?: string;
   created_at: string;
   updated_at: string;
+  acknowledged_at?: string;
+}
+
+export interface RelocationBatchCounts {
+  done: number;
+  done_with_warnings: number;
+  failed: number;
+  cancelled: number;
+  needs_review: number;
+}
+
+export interface RelocationBatchSummary {
+  batch_id: string;
+  target_dir: string;
+  created_at: string;
+  finished_at: string;
+  total_bytes: number;
+  counts: RelocationBatchCounts;
+  jobs: RelocationJobSummary[];
+}
+
+export interface RelocationBatchListResponse {
+  batches: RelocationBatchSummary[];
+  next_before: string;
+}
+
+export interface ClearFinishedResponse {
+  removed: number;
 }
 
 export interface RelocationJobDetail extends RelocationJobSummary {
@@ -329,16 +358,56 @@ export class HelperClient {
   }
 
   async list(
-    state?: 'active' | 'recent',
+    state: 'active' | 'attention',
     options?: HelperRequestOptions,
   ): Promise<RelocationJobSummary[]> {
-    const query = state ? `?state=${encodeURIComponent(state)}` : '';
     const res = await this.request<{ jobs?: RelocationJobSummary[] }>(
       'GET',
-      `/relocations${query}`,
+      `/relocations?state=${encodeURIComponent(state)}`,
       options,
     );
     return Array.isArray(res.jobs) ? res.jobs : [];
+  }
+
+  listActive(options?: HelperRequestOptions): Promise<RelocationJobSummary[]> {
+    return this.list('active', options);
+  }
+
+  listAttention(options?: HelperRequestOptions): Promise<RelocationJobSummary[]> {
+    return this.list('attention', options);
+  }
+
+  async listBatches(
+    limit = 20,
+    before?: string,
+    options?: HelperRequestOptions,
+  ): Promise<RelocationBatchListResponse> {
+    const params = new URLSearchParams();
+    params.set('limit', String(limit));
+    if (before) params.set('before', before);
+    const res = await this.request<{
+      batches?: RelocationBatchSummary[];
+      next_before?: string;
+    }>('GET', `/relocations/batches?${params.toString()}`, options);
+    return {
+      batches: Array.isArray(res.batches) ? res.batches : [],
+      next_before: typeof res.next_before === 'string' ? res.next_before : '',
+    };
+  }
+
+  ackJob(id: string, options?: HelperRequestOptions): Promise<RelocationJobSummary> {
+    return this.request<RelocationJobSummary>(
+      'POST',
+      `/relocations/${encodeURIComponent(id)}/ack`,
+      { ...options, body: {} },
+    );
+  }
+
+  clearFinished(options?: HelperRequestOptions): Promise<ClearFinishedResponse> {
+    return this.request<ClearFinishedResponse>('POST', '/relocations/clear', {
+      ...options,
+      body: {},
+    });
   }
 
   get(id: string, options?: HelperRequestOptions): Promise<RelocationJobDetail> {

@@ -136,6 +136,7 @@ test('settings extra tab displays all six helper states, root guidance, and sett
             { path: '/volume1/private', status: 'denied', error: 'permission denied' },
           ],
           active_jobs: 0,
+          attention_jobs: 0,
         },
       });
     }
@@ -150,6 +151,9 @@ test('settings extra tab displays all six helper states, root guidance, and sett
       const patch = route.request().postDataJSON();
       helperSettings = { ...helperSettings, ...patch };
       return route.fulfill({ json: helperSettings });
+    }
+    if (url.includes('/relocations/batches')) {
+      return route.fulfill({ json: { batches: [], next_before: '' } });
     }
     if (url.includes('/relocations')) {
       return route.fulfill({ json: { jobs: [] } });
@@ -203,21 +207,24 @@ test('settings extra tab displays all six helper states, root guidance, and sett
   await expect(section.getByTestId('helper-state')).toContainText('认证失败');
   await page.keyboard.press('Escape');
 
-  // 5. disabled
+  // 5. disabled (idle: no toolbar entry, no statusbar badge, settings still has view jobs button)
   mode = 'disabled';
   await page.reload();
   await expect(page.locator('.connection')).toContainText('已连接');
+  await expect(page.getByTestId('toolbar-relocations')).toHaveCount(0);
+  await expect(page.getByTestId('statusbar-relocation')).toHaveCount(0);
   section = await openExtra();
   await expect(section.getByTestId('helper-state')).toContainText('已停用');
   await expect(section.getByTestId('helper-save-settings')).toBeVisible();
+  await expect(section.getByTestId('helper-view-jobs')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // 6. ready: root guidance + save success + save failure keeps original value.
+  // 6. ready (idle: toolbar entry visible, statusbar badge hidden) + root guidance + save/error retention.
   mode = 'ready';
   await page.reload();
   await expect(page.locator('.connection')).toContainText('已连接');
   await expect(page.getByTestId('toolbar-relocations')).toBeVisible();
-  await expect(page.getByTestId('statusbar-relocation')).toBeVisible();
+  await expect(page.getByTestId('statusbar-relocation')).toHaveCount(0);
   section = await openExtra();
   await expect(section.getByTestId('helper-state')).toContainText('已就绪');
   await expect(section.getByTestId('helper-version')).toContainText('1.0.0');
@@ -269,6 +276,7 @@ test('mixed batch preflight grouping submits background batch before native same
             { path: '/srv/twui-b', status: 'ok' },
           ],
           active_jobs: jobs.length,
+          attention_jobs: 0,
         },
       });
     if (url.endsWith('/relocations/preflight')) {
@@ -338,6 +346,12 @@ test('mixed batch preflight grouping submits background batch before native same
         json: { ...found, events: [{ at: '2026-12-16T00:00:01Z', msg: 'copying started' }] },
       });
     }
+    if (url.includes('/relocations/batches')) {
+      return route.fulfill({ json: { batches: [], next_before: '' } });
+    }
+    if (url.includes('/relocations?state=attention')) {
+      return route.fulfill({ json: { jobs: [] } });
+    }
     if (url.includes('/relocations')) {
       return route.fulfill({ json: { jobs } });
     }
@@ -397,6 +411,7 @@ test('preflight failure falls back to native move requiring second confirmation'
           delete_source_default: true,
           roots: [{ path: '/srv/twui-a', status: 'ok' }],
           active_jobs: 0,
+          attention_jobs: 0,
         },
       });
     if (url.endsWith('/relocations/preflight'))
@@ -404,6 +419,8 @@ test('preflight failure falls back to native move requiring second confirmation'
         status: 503,
         json: { error: { code: 'rpc_error', message: 'daemon unreachable' } },
       });
+    if (url.includes('/relocations/batches'))
+      return route.fulfill({ json: { batches: [], next_before: '' } });
     return route.fulfill({ json: { jobs: [] } });
   });
 
@@ -462,7 +479,7 @@ test('relocation panel offline notice, snapshot retention, phases, terminal resi
   await setupRpc(page, rows);
 
   let helperOffline = false;
-  const jobs = [
+  const activeJobs = [
     {
       id: 'job-copy',
       batch_id: 'b-panel',
@@ -495,6 +512,8 @@ test('relocation panel offline notice, snapshot retention, phases, terminal resi
       created_at: '2026-12-16T00:00:01Z',
       updated_at: '2026-12-16T00:00:06Z',
     },
+  ];
+  const attentionJobs = [
     {
       id: 'job-warn',
       batch_id: 'b-old',
@@ -514,6 +533,7 @@ test('relocation panel offline notice, snapshot retention, phases, terminal resi
       updated_at: '2026-12-15T23:05:00Z',
     },
   ];
+  const allJobs = [...activeJobs, ...attentionJobs];
 
   await page.route('**/transmission/helper/v1/**', async (route) => {
     const url = route.request().url();
@@ -530,17 +550,27 @@ test('relocation panel offline notice, snapshot retention, phases, terminal resi
           limit_mbps: 0,
           delete_source_default: true,
           roots: [{ path: '/srv/twui-a', status: 'ok' }],
-          active_jobs: 2,
+          active_jobs: activeJobs.length,
+          attention_jobs: attentionJobs.length,
         },
       });
+    if (url.includes('/relocations/batches'))
+      return route.fulfill({ json: { batches: [], next_before: '' } });
+    if (url.includes('/relocations?state=attention'))
+      return route.fulfill({ json: { jobs: attentionJobs } });
+    if (url.includes('/relocations?state=active'))
+      return route.fulfill({ json: { jobs: activeJobs } });
     if (url.includes('/relocations/job-')) {
       const id = url.split('/').at(-1);
-      const found = jobs.find((j) => j.id === id) ?? jobs[0];
+      const found = allJobs.find((j) => j.id === id) ?? allJobs[0];
       return route.fulfill({
         json: { ...found, events: [{ at: '2026-12-16T00:00:02Z', msg: 'phase updated' }] },
       });
     }
-    return route.fulfill({ json: { jobs } });
+    return route.fulfill({
+      status: 400,
+      json: { error: { code: 'invalid_request', message: 'bad' } },
+    });
   });
 
   await signIn(page, 'zh-CN');
@@ -638,8 +668,12 @@ test('supports English/Chinese switching, narrow viewport without horizontal ove
           delete_source_default: true,
           roots: [{ path: '/srv/twui-a', status: 'ok' }],
           active_jobs: 1,
+          attention_jobs: 0,
         },
       });
+    if (url.includes('/relocations/batches'))
+      return route.fulfill({ json: { batches: [], next_before: '' } });
+    if (url.includes('/relocations?state=attention')) return route.fulfill({ json: { jobs: [] } });
     return route.fulfill({
       json: {
         jobs: [
@@ -686,4 +720,363 @@ test('supports English/Chinese switching, narrow viewport without horizontal ove
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
   }
+});
+
+test('active job completion shows 5s done badge then hides, and finished batch collapses under Recent', async ({
+  page,
+}) => {
+  const rows = makeTorrents(1);
+  await setupRpc(page, rows);
+
+  let finished = false;
+  const nowIso = new Date().toISOString();
+  const activeJob = {
+    id: 'job-finish',
+    batch_id: 'b-finish',
+    hash: '1'.repeat(40),
+    name: 'Transfer 1',
+    source_dir: '/srv/twui-a',
+    target_dir: '/srv/twui-b',
+    verify: false,
+    delete_source: true,
+    phase: 'copying',
+    total_bytes: 20 * 1024 * 1024,
+    copied_bytes: 10 * 1024 * 1024,
+    speed_bps: 5 * 1024 * 1024,
+    eta_seconds: 2,
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+  const finishedBatch = {
+    batch_id: 'b-finish',
+    target_dir: '/srv/twui-b',
+    created_at: nowIso,
+    finished_at: nowIso,
+    total_bytes: 20 * 1024 * 1024,
+    counts: { done: 1, done_with_warnings: 0, failed: 0, cancelled: 0, needs_review: 0 },
+    jobs: [{ ...activeJob, phase: 'done', copied_bytes: 20 * 1024 * 1024 }],
+  };
+
+  await page.route('**/transmission/helper/v1/**', async (route) => {
+    const url = route.request().url();
+    if (url.endsWith('/health'))
+      return route.fulfill({ json: { service: 'twui-helper', version: '1.0.0', api: 1 } });
+    if (url.endsWith('/status'))
+      return route.fulfill({
+        json: {
+          service: 'twui-helper',
+          version: '1.0.0',
+          api: 1,
+          enabled: true,
+          limit_mbps: 0,
+          delete_source_default: true,
+          roots: [{ path: '/srv/twui-a', status: 'ok' }],
+          active_jobs: finished ? 0 : 1,
+          attention_jobs: 0,
+        },
+      });
+    if (url.includes('/relocations?state=active'))
+      return route.fulfill({ json: { jobs: finished ? [] : [activeJob] } });
+    if (url.includes('/relocations?state=attention')) return route.fulfill({ json: { jobs: [] } });
+    if (url.includes('/relocations/batches'))
+      return route.fulfill({
+        json: { batches: finished ? [finishedBatch] : [], next_before: '' },
+      });
+    return route.fulfill({ json: { ...activeJob, events: [] } });
+  });
+
+  await signIn(page, 'zh-CN');
+  const badge = page.getByTestId('statusbar-relocation');
+  await expect(badge).toContainText('迁移 0/1');
+
+  // Finish the job: next 2s poll detects completion -> shows "迁移完成" then hides after 5s.
+  finished = true;
+  await expect(badge).toContainText('迁移完成', { timeout: 6000 });
+  await expect(badge).toHaveAttribute('data-relocation-badge', 'done');
+  await expect(badge).toHaveCount(0, { timeout: 8000 });
+  await expect(page.getByTestId('toolbar-relocations')).toBeVisible();
+
+  // Open panel from toolbar -> finished batch is collapsed in Recent, expands on click.
+  await page.getByTestId('toolbar-relocations').click();
+  const panel = page.getByTestId('relocation-panel');
+  const recentRow = panel
+    .getByTestId('relocation-section-recent')
+    .getByTestId('relocation-batch-row');
+  await expect(recentRow).toContainText('/srv/twui-b');
+  await expect(recentRow).toContainText('完成 1');
+  await expect(recentRow.getByTestId('relocation-batch-jobs')).toHaveCount(0);
+  await recentRow.getByTestId('relocation-batch-toggle').click();
+  await expect(recentRow.getByTestId('relocation-batch-jobs')).toContainText('Transfer 1');
+});
+
+test('attention jobs can be acknowledged, clear finished prompts confirmation and preserves unacked jobs', async ({
+  page,
+}) => {
+  const rows = makeTorrents(3);
+  await setupRpc(page, rows);
+
+  const nowIso = new Date().toISOString();
+  let attentionJobs = [
+    {
+      id: 'job-fail',
+      batch_id: 'b-att',
+      hash: '1'.repeat(40),
+      name: 'Transfer 1',
+      source_dir: '/srv/twui-a',
+      target_dir: '/srv/twui-b',
+      verify: false,
+      delete_source: true,
+      phase: 'failed',
+      error: 'target disk full',
+      total_bytes: 10 * 1024 * 1024,
+      copied_bytes: 0,
+      created_at: nowIso,
+      updated_at: nowIso,
+    },
+    {
+      id: 'job-warn',
+      batch_id: 'b-att',
+      hash: '2'.repeat(40),
+      name: 'Transfer 2',
+      source_dir: '/srv/twui-a',
+      target_dir: '/srv/twui-b',
+      verify: false,
+      delete_source: true,
+      phase: 'done_with_warnings',
+      warnings: ['could not remove file'],
+      residual_files: ['/srv/twui-a/Transfer 2/remnant.bin'],
+      total_bytes: 10 * 1024 * 1024,
+      copied_bytes: 10 * 1024 * 1024,
+      created_at: nowIso,
+      updated_at: nowIso,
+    },
+  ];
+  let recentBatches = [
+    {
+      batch_id: 'b-done-clear',
+      target_dir: '/srv/twui-b/done',
+      created_at: nowIso,
+      finished_at: nowIso,
+      total_bytes: 5 * 1024 * 1024,
+      counts: { done: 1, done_with_warnings: 0, failed: 0, cancelled: 0, needs_review: 0 },
+      jobs: [
+        {
+          id: 'job-done-clear',
+          batch_id: 'b-done-clear',
+          hash: '3'.repeat(40),
+          name: 'Transfer 3',
+          source_dir: '/srv/twui-a',
+          target_dir: '/srv/twui-b/done',
+          verify: false,
+          delete_source: true,
+          phase: 'done',
+          total_bytes: 5 * 1024 * 1024,
+          copied_bytes: 5 * 1024 * 1024,
+          created_at: nowIso,
+          updated_at: nowIso,
+        },
+      ],
+    },
+  ];
+  let ackCount = 0;
+  let clearCalls = 0;
+
+  await page.route('**/transmission/helper/v1/**', async (route) => {
+    const url = route.request().url();
+    const method = route.request().method();
+    if (url.endsWith('/health'))
+      return route.fulfill({ json: { service: 'twui-helper', version: '1.0.0', api: 1 } });
+    if (url.endsWith('/status'))
+      return route.fulfill({
+        json: {
+          service: 'twui-helper',
+          version: '1.0.0',
+          api: 1,
+          enabled: true,
+          limit_mbps: 0,
+          delete_source_default: true,
+          roots: [{ path: '/srv/twui-a', status: 'ok' }],
+          active_jobs: 0,
+          attention_jobs: attentionJobs.length,
+        },
+      });
+    if (url.includes('/relocations?state=active')) return route.fulfill({ json: { jobs: [] } });
+    if (url.includes('/relocations?state=attention'))
+      return route.fulfill({ json: { jobs: attentionJobs } });
+    if (url.includes('/relocations/batches'))
+      return route.fulfill({ json: { batches: recentBatches, next_before: '' } });
+    const ackMatch = url.match(/\/relocations\/([^/]+)\/ack$/);
+    if (ackMatch && method === 'POST') {
+      ackCount++;
+      const id = ackMatch[1];
+      const found = attentionJobs.find((j) => j.id === id);
+      attentionJobs = attentionJobs.filter((j) => j.id !== id);
+      return route.fulfill({ json: { ...found, acknowledged_at: nowIso } });
+    }
+    if (url.endsWith('/relocations/clear') && method === 'POST') {
+      clearCalls++;
+      const removed = recentBatches.reduce((sum, b) => sum + b.jobs.length, 0);
+      recentBatches = [];
+      return route.fulfill({ json: { removed } });
+    }
+    return route.fulfill({ status: 404, body: 'missing' });
+  });
+
+  await signIn(page, 'zh-CN');
+  const badge = page.getByTestId('statusbar-relocation');
+  await expect(badge).toContainText('迁移 · 2 项需处理');
+  await expect(badge).toHaveAttribute('data-relocation-badge', 'attention');
+
+  await badge.click();
+  const panel = page.getByTestId('relocation-panel');
+  const attSection = panel.getByTestId('relocation-section-attention');
+  await expect(attSection.locator('[data-relocation-job="job-fail"]')).toContainText(
+    'target disk full',
+  );
+  await expect(attSection.locator('[data-relocation-job="job-warn"]')).toContainText(
+    '/srv/twui-a/Transfer 2/remnant.bin',
+  );
+
+  // Acknowledge job-fail -> badge drops to 1.
+  await attSection
+    .locator('[data-relocation-job="job-fail"]')
+    .getByTestId('relocation-ack-btn')
+    .click();
+  expect(ackCount).toBe(1);
+  await expect(attSection.locator('[data-relocation-job="job-fail"]')).toHaveCount(0);
+  await expect(badge).toContainText('迁移 · 1 项需处理');
+
+  // Clear finished with confirmation dialog -> removes recent done batch, keeps unacked job-warn.
+  await expect(panel.getByTestId('relocation-section-recent')).toBeVisible();
+  await panel.getByTestId('relocation-clear-btn').click();
+  const confirmDialog = page.getByTestId('relocation-clear-confirm');
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByTestId('relocation-clear-confirm-btn').click();
+  expect(clearCalls).toBe(1);
+  await expect(panel.getByTestId('relocation-section-recent')).toHaveCount(0);
+  await expect(attSection.locator('[data-relocation-job="job-warn"]')).toBeVisible();
+  await expect(page.getByText('已清除 1 条迁移记录')).toBeVisible();
+
+  // Acknowledge remaining job-warn -> statusbar badge hides.
+  await attSection
+    .locator('[data-relocation-job="job-warn"]')
+    .getByTestId('relocation-ack-btn')
+    .click();
+  await expect(panel.getByTestId('relocation-section-attention')).toHaveCount(0);
+  await expect(badge).toHaveCount(0);
+});
+
+test('history view paginates batches with Load more and disabled helper keeps entry while attention job exists', async ({
+  page,
+}) => {
+  const rows = makeTorrents(1);
+  await setupRpc(page, rows);
+
+  const oldIso = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+  const makeHistoryBatch = (idx: number) => ({
+    batch_id: `b-hist-${idx}`,
+    target_dir: `/srv/twui-b/hist-${idx}`,
+    created_at: oldIso,
+    finished_at: oldIso,
+    total_bytes: 1024 * idx,
+    counts: { done: 1, done_with_warnings: 0, failed: 0, cancelled: 0, needs_review: 0 },
+    jobs: [
+      {
+        id: `job-hist-${idx}`,
+        batch_id: `b-hist-${idx}`,
+        hash: '1'.repeat(40),
+        name: `History Item ${idx}`,
+        source_dir: '/srv/twui-a',
+        target_dir: `/srv/twui-b/hist-${idx}`,
+        verify: false,
+        delete_source: true,
+        phase: 'done',
+        total_bytes: 1024 * idx,
+        copied_bytes: 1024 * idx,
+        created_at: oldIso,
+        updated_at: oldIso,
+      },
+    ],
+  });
+  const page1 = Array.from({ length: 20 }, (_, i) => makeHistoryBatch(i + 1));
+  const page2 = [makeHistoryBatch(21), makeHistoryBatch(22)];
+  let attentionJobs = [
+    {
+      id: 'job-disabled-att',
+      batch_id: 'b-dis',
+      hash: '1'.repeat(40),
+      name: 'Disabled Attention Job',
+      source_dir: '/srv/twui-a',
+      target_dir: '/srv/twui-b',
+      verify: false,
+      delete_source: true,
+      phase: 'needs_review',
+      error: 'inspect target',
+      total_bytes: 1024,
+      copied_bytes: 1024,
+      created_at: oldIso,
+      updated_at: oldIso,
+    },
+  ];
+
+  await page.route('**/transmission/helper/v1/**', async (route) => {
+    const url = route.request().url();
+    const method = route.request().method();
+    if (url.endsWith('/health'))
+      return route.fulfill({ json: { service: 'twui-helper', version: '1.0.0', api: 1 } });
+    if (url.endsWith('/status'))
+      return route.fulfill({
+        json: {
+          service: 'twui-helper',
+          version: '1.0.0',
+          api: 1,
+          enabled: false,
+          limit_mbps: 0,
+          delete_source_default: true,
+          roots: [{ path: '/srv/twui-a', status: 'ok' }],
+          active_jobs: 0,
+          attention_jobs: attentionJobs.length,
+        },
+      });
+    if (url.includes('/relocations?state=active')) return route.fulfill({ json: { jobs: [] } });
+    if (url.includes('/relocations?state=attention'))
+      return route.fulfill({ json: { jobs: attentionJobs } });
+    if (url.includes('/relocations/batches')) {
+      const parsed = new URL(url);
+      const before = parsed.searchParams.get('before') ?? '';
+      if (!before) return route.fulfill({ json: { batches: page1, next_before: 'cursor-p2' } });
+      if (before === 'cursor-p2')
+        return route.fulfill({ json: { batches: page2, next_before: '' } });
+      return route.fulfill({ json: { batches: [], next_before: '' } });
+    }
+    if (url.endsWith('/relocations/job-disabled-att/ack') && method === 'POST') {
+      const target = attentionJobs[0];
+      attentionJobs = [];
+      return route.fulfill({ json: { ...target, acknowledged_at: new Date().toISOString() } });
+    }
+    return route.fulfill({ status: 404, body: 'missing' });
+  });
+
+  await signIn(page, 'zh-CN');
+  // Disabled helper WITH an attention job still shows both toolbar and statusbar entries.
+  await expect(page.getByTestId('toolbar-relocations')).toBeVisible();
+  await expect(page.getByTestId('statusbar-relocation')).toContainText('迁移 · 1 项需处理');
+
+  await page.getByTestId('toolbar-relocations').click();
+  const panel = page.getByTestId('relocation-panel');
+
+  // Switch to History view -> 20 items on page 1, click Load more -> 22 items and button disappears.
+  await panel.getByTestId('relocation-view-history').click();
+  const historyRows = panel.getByTestId('relocation-history-batch-row');
+  await expect(historyRows).toHaveCount(20);
+  await panel.getByTestId('relocation-load-more').click();
+  await expect(historyRows).toHaveCount(22);
+  await expect(panel.getByTestId('relocation-load-more')).toHaveCount(0);
+
+  // Switch back to Current and acknowledge the attention job -> disabled helper now hides both toolbar & statusbar entries.
+  await panel.getByTestId('relocation-view-overview').click();
+  await panel.getByTestId('relocation-ack-btn').click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('toolbar-relocations')).toHaveCount(0);
+  await expect(page.getByTestId('statusbar-relocation')).toHaveCount(0);
 });

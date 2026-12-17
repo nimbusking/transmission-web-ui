@@ -339,17 +339,23 @@ func TestQueryJobsListAndDetail(t *testing.T) {
 		t.Fatalf("list summary must not include per-file details: %v", activeRaw.Jobs[0])
 	}
 
-	// GET /relocations?state=recent is empty while job is active.
+	// GET /relocations?state=recent and empty state are removed -> 400.
 	rec = doAPIRequest(t, fx.api, http.MethodGet, "/relocations?state=recent", "", "u", "p", "")
+	assertAPIError(t, rec, http.StatusBadRequest, "invalid_request")
+	rec = doAPIRequest(t, fx.api, http.MethodGet, "/relocations", "", "u", "p", "")
+	assertAPIError(t, rec, http.StatusBadRequest, "invalid_request")
+
+	// GET /relocations?state=attention is empty while job is active.
+	rec = doAPIRequest(t, fx.api, http.MethodGet, "/relocations?state=attention", "", "u", "p", "")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("list recent status=%d", rec.Code)
+		t.Fatalf("list attention status=%d", rec.Code)
 	}
-	var recentRaw struct {
+	var attentionRaw struct {
 		Jobs []JobSummary `json:"jobs"`
 	}
-	_ = json.Unmarshal(rec.Body.Bytes(), &recentRaw)
-	if len(recentRaw.Jobs) != 0 {
-		t.Fatalf("expected 0 recent jobs while active, got %d", len(recentRaw.Jobs))
+	_ = json.Unmarshal(rec.Body.Bytes(), &attentionRaw)
+	if len(attentionRaw.Jobs) != 0 {
+		t.Fatalf("expected 0 attention jobs while active, got %d", len(attentionRaw.Jobs))
 	}
 
 	// Start worker and observe live copying progress via GET /relocations/{id}.
@@ -378,11 +384,20 @@ func TestQueryJobsListAndDetail(t *testing.T) {
 		t.Fatalf("expected to observe phase=copying with copied_bytes > 0")
 	}
 
-	// Now active is empty, recent has 1, detail has files/events/readback and zero speed/eta.
-	rec = doAPIRequest(t, fx.api, http.MethodGet, "/relocations?state=recent", "", "u", "p", "")
-	_ = json.Unmarshal(rec.Body.Bytes(), &recentRaw)
-	if len(recentRaw.Jobs) != 1 || recentRaw.Jobs[0].ID != jobID {
-		t.Fatalf("expected 1 recent job, got %+v", recentRaw.Jobs)
+	// Now active is empty, finished batch appears in GET /relocations/batches, detail has files/events/readback and zero speed/eta.
+	rec = doAPIRequest(t, fx.api, http.MethodGet, "/relocations/batches", "", "u", "p", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list batches status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var batchResp BatchListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &batchResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(batchResp.Batches) != 1 || len(batchResp.Batches[0].Jobs) != 1 || batchResp.Batches[0].Jobs[0].ID != jobID {
+		t.Fatalf("expected 1 finished batch with job %s, got %+v", jobID, batchResp)
+	}
+	if batchResp.Batches[0].Counts.Done != 1 || batchResp.NextBefore != "" {
+		t.Fatalf("unexpected batch summary: %+v", batchResp)
 	}
 
 	rec = doAPIRequest(t, fx.api, http.MethodGet, "/relocations/"+jobID, "", "u", "p", "")
@@ -407,4 +422,321 @@ func TestQueryJobsListAndDetail(t *testing.T) {
 	// Invalid state query -> 400.
 	rec = doAPIRequest(t, fx.api, http.MethodGet, "/relocations?state=bogus", "", "u", "p", "")
 	assertAPIError(t, rec, http.StatusBadRequest, "invalid_request")
+}
+
+func seedTestJob(t *testing.T, fx *fixture, j *Job) {
+	t.Helper()
+	if j.Events == nil {
+		j.Events = []Event{}
+	}
+	if j.Hash == "" {
+		j.Hash = testHash
+	}
+	if j.SourceDir == "" {
+		j.SourceDir = fx.src
+	}
+	if j.TargetDir == "" {
+		j.TargetDir = fx.dst
+	}
+	fx.store.mu.Lock()
+	fx.store.jobs[j.ID] = j
+	err := writeJSONAtomic(filepath.Join(fx.store.dir, j.ID+".json"), j, 0o600)
+	fx.store.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func seedTestBatchRecord(t *testing.T, fx *fixture, rec *batchRecord) {
+	t.Helper()
+	fx.store.mu.Lock()
+	fx.store.batches[rec.RequestID] = rec
+	err := fx.store.saveBatchesLocked()
+	fx.store.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAttentionAckAndStatusCount(t *testing.T) {
+	fx := newFixture(t, map[string]string{"movie.mkv": "data"})
+	base := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	ackTime := base.Add(30 * time.Minute)
+	fx.store.nowFunc = func() time.Time { return ackTime }
+
+	// Seed active, done, cancelled, already-acked failed, and three unacked abnormal jobs.
+	seedTestJob(t, fx, &Job{ID: "j-active", BatchID: "b-act", Name: "Active", Phase: phaseCopying, CreatedAt: base, UpdatedAt: base})
+	seedTestJob(t, fx, &Job{ID: "j-done", BatchID: "b-ok", Name: "Done", Phase: phaseDone, CreatedAt: base, UpdatedAt: base.Add(1 * time.Minute)})
+	seedTestJob(t, fx, &Job{ID: "j-cancel", BatchID: "b-can", Name: "Cancelled", Phase: phaseCancelled, CreatedAt: base, UpdatedAt: base.Add(2 * time.Minute)})
+	prevAck := base.Add(5 * time.Minute)
+	seedTestJob(t, fx, &Job{ID: "j-acked", BatchID: "b-ack", Name: "AckedFailed", Phase: phaseFailed, Error: "disk full", CreatedAt: base, UpdatedAt: base.Add(3 * time.Minute), AcknowledgedAt: &prevAck})
+	seedTestJob(t, fx, &Job{ID: "j-fail", BatchID: "b-att1", Name: "Failed", Phase: phaseFailed, Error: "io error", CreatedAt: base, UpdatedAt: base.Add(4 * time.Minute)})
+	seedTestJob(t, fx, &Job{ID: "j-review", BatchID: "b-att2", Name: "Review", Phase: phaseReview, Error: "changed", CreatedAt: base, UpdatedAt: base.Add(6 * time.Minute)})
+	seedTestJob(t, fx, &Job{ID: "j-warn", BatchID: "b-att3", Name: "Warn", Phase: phaseDoneWithWarnings, Warnings: []string{"leftover"}, ResidualFiles: []string{"/a/b"}, CreatedAt: base, UpdatedAt: base.Add(5 * time.Minute)})
+
+	// Unauthenticated requests to new endpoints -> 401.
+	for _, ep := range []struct{ method, path string }{
+		{http.MethodGet, "/relocations?state=attention"},
+		{http.MethodGet, "/relocations/batches"},
+		{http.MethodPost, "/relocations/j-fail/ack"},
+		{http.MethodPost, "/relocations/clear"},
+	} {
+		ct := ""
+		body := ""
+		if ep.method == http.MethodPost {
+			ct = "application/json"
+			body = "{}"
+		}
+		rec := doAPIRequest(t, fx.api, ep.method, ep.path, body, "", "", ct)
+		assertAPIError(t, rec, http.StatusUnauthorized, "unauthorized")
+	}
+
+	// GET /relocations?state=attention returns the 3 unacked abnormal jobs sorted by UpdatedAt desc.
+	rec := doAPIRequest(t, fx.api, http.MethodGet, "/relocations?state=attention", "", "u", "p", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("attention status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var attResp struct {
+		Jobs []JobSummary `json:"jobs"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &attResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(attResp.Jobs) != 3 {
+		t.Fatalf("expected 3 attention jobs, got %d: %+v", len(attResp.Jobs), attResp.Jobs)
+	}
+	if attResp.Jobs[0].ID != "j-review" || attResp.Jobs[1].ID != "j-warn" || attResp.Jobs[2].ID != "j-fail" {
+		t.Fatalf("unexpected attention order: %s, %s, %s", attResp.Jobs[0].ID, attResp.Jobs[1].ID, attResp.Jobs[2].ID)
+	}
+
+	// GET /status reports matching active_jobs and attention_jobs.
+	rec = doAPIRequest(t, fx.api, http.MethodGet, "/status", "", "u", "p", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d", rec.Code)
+	}
+	var st struct {
+		ActiveJobs    int `json:"active_jobs"`
+		AttentionJobs int `json:"attention_jobs"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.ActiveJobs != 1 || st.AttentionJobs != 3 {
+		t.Fatalf("status counts mismatch: active=%d attention=%d", st.ActiveJobs, st.AttentionJobs)
+	}
+
+	// Ack j-fail succeeds, returns updated summary with acknowledged_at, preserves UpdatedAt.
+	rec = doAPIRequest(t, fx.api, http.MethodPost, "/relocations/j-fail/ack", "{}", "u", "p", "application/json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("ack status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var acked JobSummary
+	if err := json.Unmarshal(rec.Body.Bytes(), &acked); err != nil {
+		t.Fatal(err)
+	}
+	if acked.ID != "j-fail" || acked.AcknowledgedAt == nil || !acked.AcknowledgedAt.Equal(ackTime) {
+		t.Fatalf("unexpected acked summary: %+v", acked)
+	}
+	if !acked.UpdatedAt.Equal(base.Add(4 * time.Minute)) {
+		t.Fatalf("ack should preserve finish UpdatedAt, got %v", acked.UpdatedAt)
+	}
+
+	// Re-acking j-fail -> 409.
+	rec = doAPIRequest(t, fx.api, http.MethodPost, "/relocations/j-fail/ack", "{}", "u", "p", "application/json")
+	assertAPIError(t, rec, http.StatusConflict, "cannot_ack")
+
+	// Acking active, done, cancelled, already-acked -> 409.
+	for _, id := range []string{"j-active", "j-done", "j-cancel", "j-acked"} {
+		rec = doAPIRequest(t, fx.api, http.MethodPost, "/relocations/"+id+"/ack", "{}", "u", "p", "application/json")
+		assertAPIError(t, rec, http.StatusConflict, "cannot_ack")
+	}
+
+	// Acking unknown job -> 404.
+	rec = doAPIRequest(t, fx.api, http.MethodPost, "/relocations/no-such-job/ack", "{}", "u", "p", "application/json")
+	assertAPIError(t, rec, http.StatusNotFound, "not_found")
+
+	// Reload store from disk: ack persisted, attention_jobs == 2.
+	fx.open(t)
+	rec = doAPIRequest(t, fx.api, http.MethodGet, "/status", "", "u", "p", "")
+	_ = json.Unmarshal(rec.Body.Bytes(), &st)
+	if st.AttentionJobs != 2 {
+		t.Fatalf("expected 2 attention jobs after reload, got %d", st.AttentionJobs)
+	}
+	rec = doAPIRequest(t, fx.api, http.MethodGet, "/relocations?state=attention", "", "u", "p", "")
+	_ = json.Unmarshal(rec.Body.Bytes(), &attResp)
+	if len(attResp.Jobs) != 2 {
+		t.Fatalf("expected 2 attention jobs after reload, got %d", len(attResp.Jobs))
+	}
+}
+
+func TestClearFinishedScopeAndEmptyBatchCleanup(t *testing.T) {
+	fx := newFixture(t, map[string]string{"movie.mkv": "data"})
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	ackAt := now.Add(-1 * time.Minute)
+
+	seedTestJob(t, fx, &Job{ID: "j-active", BatchID: "b-act", Phase: phaseCopying, CreatedAt: now, UpdatedAt: now})
+	seedTestJob(t, fx, &Job{ID: "j-unacked", BatchID: "b-mix", Phase: phaseFailed, Error: "err", CreatedAt: now, UpdatedAt: now})
+	seedTestJob(t, fx, &Job{ID: "j-mix-done", BatchID: "b-mix", Phase: phaseDone, CreatedAt: now, UpdatedAt: now})
+	seedTestJob(t, fx, &Job{ID: "j-done", BatchID: "b-clear", Phase: phaseDone, CreatedAt: now, UpdatedAt: now})
+	seedTestJob(t, fx, &Job{ID: "j-cancel", BatchID: "b-clear", Phase: phaseCancelled, CreatedAt: now, UpdatedAt: now})
+	seedTestJob(t, fx, &Job{ID: "j-acked-warn", BatchID: "b-clear", Phase: phaseDoneWithWarnings, AcknowledgedAt: &ackAt, CreatedAt: now, UpdatedAt: now})
+	seedTestJob(t, fx, &Job{ID: "j-acked-review", BatchID: "b-clear2", Phase: phaseReview, AcknowledgedAt: &ackAt, CreatedAt: now, UpdatedAt: now})
+
+	seedTestBatchRecord(t, fx, &batchRecord{BatchID: "b-act", RequestID: "r-act", JobIDs: []string{"j-active"}, CreatedAt: now})
+	seedTestBatchRecord(t, fx, &batchRecord{BatchID: "b-mix", RequestID: "r-mix", JobIDs: []string{"j-unacked", "j-mix-done"}, CreatedAt: now})
+	seedTestBatchRecord(t, fx, &batchRecord{BatchID: "b-clear", RequestID: "r-clear", JobIDs: []string{"j-done", "j-cancel", "j-acked-warn"}, CreatedAt: now})
+	seedTestBatchRecord(t, fx, &batchRecord{BatchID: "b-clear2", RequestID: "r-clear2", JobIDs: []string{"j-acked-review"}, CreatedAt: now})
+
+	rec := doAPIRequest(t, fx.api, http.MethodPost, "/relocations/clear", "{}", "u", "p", "application/json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("clear status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var clearResp struct {
+		Removed int `json:"removed"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &clearResp); err != nil {
+		t.Fatal(err)
+	}
+	if clearResp.Removed != 5 {
+		t.Fatalf("expected removed=5, got %d", clearResp.Removed)
+	}
+
+	// Deleted job files must be gone from memory and disk.
+	for _, id := range []string{"j-mix-done", "j-done", "j-cancel", "j-acked-warn", "j-acked-review"} {
+		if fx.store.Get(id) != nil || exists(filepath.Join(fx.store.dir, id+".json")) {
+			t.Errorf("job %s should have been cleared", id)
+		}
+	}
+	// Active and unacked jobs must remain intact.
+	for _, id := range []string{"j-active", "j-unacked"} {
+		if fx.store.Get(id) == nil || !exists(filepath.Join(fx.store.dir, id+".json")) {
+			t.Errorf("job %s should have survived clear", id)
+		}
+	}
+
+	// Reload from disk and verify batches.json removed empty batches (r-clear, r-clear2) and kept r-act, r-mix.
+	fx.open(t)
+	fx.store.mu.Lock()
+	_, hasAct := fx.store.batches["r-act"]
+	_, hasMix := fx.store.batches["r-mix"]
+	_, hasClear := fx.store.batches["r-clear"]
+	_, hasClear2 := fx.store.batches["r-clear2"]
+	fx.store.mu.Unlock()
+	if !hasAct || !hasMix || hasClear || hasClear2 {
+		t.Fatalf("batches.json mismatch after clear: act=%v mix=%v clear=%v clear2=%v", hasAct, hasMix, hasClear, hasClear2)
+	}
+
+	// Clearing again removes 0.
+	rec = doAPIRequest(t, fx.api, http.MethodPost, "/relocations/clear", "{}", "u", "p", "application/json")
+	_ = json.Unmarshal(rec.Body.Bytes(), &clearResp)
+	if clearResp.Removed != 0 {
+		t.Fatalf("second clear expected removed=0, got %d", clearResp.Removed)
+	}
+}
+
+func TestListBatchesPaginationOrderingAndValidation(t *testing.T) {
+	fx := newFixture(t, map[string]string{"movie.mkv": "data"})
+	t0 := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+
+	// Active batch (1 done + 1 copying) must NOT appear in /relocations/batches.
+	seedTestJob(t, fx, &Job{ID: "j-act-1", BatchID: "b-active", Phase: phaseDone, TotalBytes: 100, CreatedAt: t0, UpdatedAt: t0.Add(10 * time.Minute)})
+	seedTestJob(t, fx, &Job{ID: "j-act-2", BatchID: "b-active", Phase: phaseCopying, TotalBytes: 200, CreatedAt: t0, UpdatedAt: t0.Add(10 * time.Minute)})
+
+	// 5 finished batches, including 3 with identical finished_at to verify deterministic tie-breaking.
+	// Expected descending order:
+	// 1. b-newest (t0+5m) - multi-job with mixed terminal counts
+	// 2. b-tie-c  (t0+3m)
+	// 3. b-tie-b  (t0+3m)
+	// 4. b-tie-a  (t0+3m)
+	// 5. b-oldest (t0+1m)
+	seedTestJob(t, fx, &Job{ID: "j-n1", BatchID: "b-newest", Name: "N1", TargetDir: fx.dst, Phase: phaseDone, TotalBytes: 1000, CreatedAt: t0.Add(1 * time.Minute), UpdatedAt: t0.Add(4 * time.Minute)})
+	seedTestJob(t, fx, &Job{ID: "j-n2", BatchID: "b-newest", Name: "N2", TargetDir: fx.dst, Phase: phaseFailed, TotalBytes: 2000, CreatedAt: t0.Add(2 * time.Minute), UpdatedAt: t0.Add(5 * time.Minute)})
+	seedTestJob(t, fx, &Job{ID: "j-n3", BatchID: "b-newest", Name: "N3", TargetDir: fx.dst, Phase: phaseDoneWithWarnings, TotalBytes: 300, CreatedAt: t0.Add(3 * time.Minute), UpdatedAt: t0.Add(4 * time.Minute)})
+	seedTestJob(t, fx, &Job{ID: "j-n4", BatchID: "b-newest", Name: "N4", TargetDir: fx.dst, Phase: phaseCancelled, TotalBytes: 400, CreatedAt: t0.Add(3 * time.Minute), UpdatedAt: t0.Add(4 * time.Minute)})
+	seedTestJob(t, fx, &Job{ID: "j-n5", BatchID: "b-newest", Name: "N5", TargetDir: fx.dst, Phase: phaseReview, TotalBytes: 500, CreatedAt: t0.Add(3 * time.Minute), UpdatedAt: t0.Add(4 * time.Minute)})
+
+	tieTime := t0.Add(3 * time.Minute)
+	seedTestJob(t, fx, &Job{ID: "j-ta", BatchID: "b-tie-a", Phase: phaseDone, TotalBytes: 10, CreatedAt: t0, UpdatedAt: tieTime})
+	seedTestJob(t, fx, &Job{ID: "j-tb", BatchID: "b-tie-b", Phase: phaseDone, TotalBytes: 20, CreatedAt: t0, UpdatedAt: tieTime})
+	seedTestJob(t, fx, &Job{ID: "j-tc", BatchID: "b-tie-c", Phase: phaseDone, TotalBytes: 30, CreatedAt: t0, UpdatedAt: tieTime})
+	seedTestJob(t, fx, &Job{ID: "j-old", BatchID: "b-oldest", Phase: phaseDone, TotalBytes: 5, CreatedAt: t0, UpdatedAt: t0.Add(1 * time.Minute)})
+
+	// Invalid query parameters -> 400.
+	for _, bad := range []string{
+		"/relocations/batches?limit=0",
+		"/relocations/batches?limit=-5",
+		"/relocations/batches?limit=101",
+		"/relocations/batches?limit=abc",
+		"/relocations/batches?before=not-valid-base64!!!",
+		"/relocations/batches?before=YWJj", // decodes to "abc" without colon
+	} {
+		rec := doAPIRequest(t, fx.api, http.MethodGet, bad, "", "u", "p", "")
+		assertAPIError(t, rec, http.StatusBadRequest, "invalid_request")
+	}
+
+	// Boundary limits 1 and 100 are accepted.
+	rec := doAPIRequest(t, fx.api, http.MethodGet, "/relocations/batches?limit=100", "", "u", "p", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("limit=100 status=%d", rec.Code)
+	}
+	var full BatchListResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &full)
+	if len(full.Batches) != 5 || full.NextBefore != "" {
+		t.Fatalf("limit=100 expected 5 batches with empty next_before, got %d next=%q", len(full.Batches), full.NextBefore)
+	}
+
+	// Verify aggregated fields on b-newest.
+	bn := full.Batches[0]
+	if bn.BatchID != "b-newest" || bn.TargetDir != fx.dst || bn.TotalBytes != 4200 ||
+		!bn.CreatedAt.Equal(t0.Add(1*time.Minute)) || !bn.FinishedAt.Equal(t0.Add(5*time.Minute)) ||
+		bn.Counts != (BatchCounts{Done: 1, DoneWithWarnings: 1, Failed: 1, Cancelled: 1, NeedsReview: 1}) ||
+		len(bn.Jobs) != 5 {
+		t.Fatalf("unexpected b-newest aggregation: %+v", bn)
+	}
+
+	// Page through with limit=2 and insert a brand-new finished batch mid-pagination.
+	rec = doAPIRequest(t, fx.api, http.MethodGet, "/relocations/batches?limit=2", "", "u", "p", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("page1 status=%d", rec.Code)
+	}
+	var p1 BatchListResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &p1)
+	if len(p1.Batches) != 2 || p1.Batches[0].BatchID != "b-newest" || p1.Batches[1].BatchID != "b-tie-c" || p1.NextBefore == "" {
+		t.Fatalf("unexpected page1: %+v", p1)
+	}
+
+	// Insert a new finished batch newer than page1 while client is paginating.
+	seedTestJob(t, fx, &Job{ID: "j-mid", BatchID: "b-inserted-mid", Phase: phaseDone, TotalBytes: 99, CreatedAt: t0.Add(6 * time.Minute), UpdatedAt: t0.Add(7 * time.Minute)})
+
+	rec = doAPIRequest(t, fx.api, http.MethodGet, "/relocations/batches?limit=2&before="+p1.NextBefore, "", "u", "p", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("page2 status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var p2 BatchListResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &p2)
+	if len(p2.Batches) != 2 || p2.Batches[0].BatchID != "b-tie-b" || p2.Batches[1].BatchID != "b-tie-a" || p2.NextBefore == "" {
+		t.Fatalf("unexpected page2: %+v", p2)
+	}
+
+	rec = doAPIRequest(t, fx.api, http.MethodGet, "/relocations/batches?limit=2&before="+p2.NextBefore, "", "u", "p", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("page3 status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var p3 BatchListResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &p3)
+	if len(p3.Batches) != 1 || p3.Batches[0].BatchID != "b-oldest" || p3.NextBefore != "" {
+		t.Fatalf("unexpected page3: %+v", p3)
+	}
+
+	// Default limit is 20 when > 20 batches exist.
+	for i := 0; i < 22; i++ {
+		ts := t0.Add(-time.Duration(i+1) * time.Minute)
+		seedTestJob(t, fx, &Job{ID: fmt.Sprintf("j-extra-%02d", i), BatchID: fmt.Sprintf("b-extra-%02d", i), Phase: phaseDone, CreatedAt: ts, UpdatedAt: ts})
+	}
+	rec = doAPIRequest(t, fx.api, http.MethodGet, "/relocations/batches", "", "u", "p", "")
+	var defPage BatchListResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &defPage)
+	if len(defPage.Batches) != 20 || defPage.NextBefore == "" {
+		t.Fatalf("default limit expected 20 batches with cursor, got %d next=%q", len(defPage.Batches), defPage.NextBefore)
+	}
 }

@@ -30,6 +30,7 @@ const validStatus = {
   delete_source_default: true,
   roots: [{ path: '/srv/twui-a', status: 'ok' }],
   active_jobs: 0,
+  attention_jobs: 0,
 };
 
 afterEach(() => {
@@ -224,6 +225,55 @@ describe('HelperClient probe states and transport contract', () => {
       if (url.endsWith('/relocations') && init?.method === 'POST')
         return jsonResponse({ batch_id: 'b1', request_id: 'req-1', jobs: [] }, 202);
       if (url.includes('/relocations?state=active')) return jsonResponse({ jobs: [] });
+      if (url.includes('/relocations?state=attention'))
+        return jsonResponse({
+          jobs: [
+            {
+              id: 'job-err',
+              hash: 'b'.repeat(40),
+              name: 'Err',
+              source_dir: '/a',
+              target_dir: '/b',
+              verify: false,
+              delete_source: false,
+              phase: 'failed',
+              error: 'disk full',
+              total_bytes: 10,
+              copied_bytes: 0,
+              created_at: '2026-01-01T00:00:00Z',
+              updated_at: '2026-01-01T00:01:00Z',
+            },
+          ],
+        });
+      if (url.includes('/relocations/batches'))
+        return jsonResponse({
+          batches: [
+            {
+              batch_id: 'b-done',
+              target_dir: '/srv/twui-b',
+              created_at: '2026-01-01T00:00:00Z',
+              finished_at: '2026-01-01T00:05:00Z',
+              total_bytes: 100,
+              counts: {
+                done: 1,
+                done_with_warnings: 0,
+                failed: 0,
+                cancelled: 0,
+                needs_review: 0,
+              },
+              jobs: [],
+            },
+          ],
+          next_before: 'cursor-1',
+        });
+      if (url.endsWith('/relocations/job-err/ack') && init?.method === 'POST')
+        return jsonResponse({
+          id: 'job-err',
+          phase: 'failed',
+          acknowledged_at: '2026-01-01T00:10:00Z',
+        });
+      if (url.endsWith('/relocations/clear') && init?.method === 'POST')
+        return jsonResponse({ removed: 3 });
       if (url.endsWith('/relocations/job-1') && init?.method === 'GET')
         return jsonResponse({ id: 'job-1', phase: 'copying', events: [] });
       if (url.endsWith('/relocations/job-1/cancel'))
@@ -251,7 +301,18 @@ describe('HelperClient probe states and transport contract', () => {
       request_id: 'req-1',
     });
     expect(batch.batch_id).toBe('b1');
-    expect(await client.list('active')).toEqual([]);
+    expect(await client.listActive()).toEqual([]);
+    const attention = await client.listAttention();
+    expect(attention).toHaveLength(1);
+    expect(attention[0].id).toBe('job-err');
+    const batches = await client.listBatches(20, 'prev-cursor');
+    expect(batches.batches).toHaveLength(1);
+    expect(batches.next_before).toBe('cursor-1');
+    expect(calls.at(-1)?.url).toContain('/relocations/batches?limit=20&before=prev-cursor');
+    const acked = await client.ackJob('job-err');
+    expect(acked.acknowledged_at).toBe('2026-01-01T00:10:00Z');
+    const cleared = await client.clearFinished();
+    expect(cleared).toEqual({ removed: 3 });
     const detail = await client.get('job-1');
     expect(detail.id).toBe('job-1');
     await expect(client.cancel('job-1')).rejects.toMatchObject({

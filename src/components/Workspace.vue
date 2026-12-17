@@ -17,7 +17,7 @@ import { useI18n } from 'vue-i18n';
 import { useAppStore } from '../stores/app';
 import { progressFraction, progressText } from '../domain/status';
 import { selectTorrents, formatBytes, errorMessage, STATUS_NAMES } from '../domain/torrents';
-import { RELOCATION_LOCKED_ACTIONS, summarizeRelocationBatches } from '../domain/relocation';
+import { RELOCATION_LOCKED_ACTIONS } from '../domain/relocation';
 import type { TorrentTarget } from '../domain/types';
 import TorrentTable from './TorrentTable.vue';
 import { inFolder, torrentServers } from '../domain/navigation';
@@ -214,13 +214,13 @@ const lockedCheckedCount = computed(
 const relocationToolbarLabel = computed(() => {
   const activeCount = app.activeRelocationJobs.length;
   if (activeCount > 0) {
-    const activeBatches = summarizeRelocationBatches(app.relocationJobs).filter(
-      (b) => b.activeCount > 0,
-    );
-    const total = activeBatches.reduce((sum, b) => sum + b.totalCount, 0);
-    const done = activeBatches.reduce((sum, b) => sum + b.doneCount, 0);
+    const { done, total } = app.activeRelocationProgress;
     if (total > 0) return t('relocationBadge', { done, total });
     return t('relocationBadgeActive', { count: activeCount });
+  }
+  const attentionCount = app.attentionRelocationJobs.length;
+  if (attentionCount > 0) {
+    return t('relocationBadgeAttention', { count: attentionCount });
   }
   return app.helperState === 'offline'
     ? `${t('relocations')} (${t('helperState_offline')})`
@@ -376,7 +376,7 @@ function collapseOnListBlank(event: MouseEvent) {
       :auto-refresh="app.settings.ui.autoRefresh"
       :interval-ms="app.settings.ui.refreshIntervalMs"
       :match-running="app.matchJob ? app.matchJob.running : null"
-      :show-relocation="app.showRelocationEntry"
+      :show-relocation="app.showRelocationToolbarEntry"
       :relocation-label="relocationToolbarLabel"
       @add="
         dropped = [];

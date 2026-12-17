@@ -1313,8 +1313,21 @@ button:disabled {
 .statusbar-relocation:hover {
   text-decoration: underline;
 }
-.statusbar-relocation.is-offline {
-  color: #d97757;
+.statusbar-relocation.is-offline,
+.statusbar-relocation.is-attention {
+  color: #c26a00;
+  font-weight: 600;
+}
+[data-color-mode='dark'] .statusbar-relocation.is-offline,
+[data-color-mode='dark'] .statusbar-relocation.is-attention {
+  color: #f0a020;
+}
+.statusbar-relocation.is-done {
+  color: #18a058;
+  font-weight: 600;
+}
+[data-color-mode='dark'] .statusbar-relocation.is-done {
+  color: #63e2b7;
 }
 .relocating-tag {
   margin-left: 6px;

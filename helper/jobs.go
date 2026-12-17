@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -19,11 +21,13 @@ import (
 const (
 	stagingSuffix = ".twui-partial"
 
-	maxBatchSize      = 200
-	minSpaceMargin    = int64(256 << 20) // 256 MiB
-	defaultRetainAge  = 30 * 24 * time.Hour
-	defaultRetainMax  = 500
-	progressSaveEvery = 2 * time.Second
+	maxBatchSize          = 200
+	minSpaceMargin        = int64(256 << 20) // 256 MiB
+	defaultRetainAge      = 30 * 24 * time.Hour
+	defaultRetainMax      = 200
+	defaultBatchPageLimit = 20
+	maxBatchPageLimit     = 100
+	progressSaveEvery     = 2 * time.Second
 )
 
 // Job phases (D7).
@@ -70,6 +74,7 @@ const (
 var (
 	errJobNotFound    = errors.New("no such job")
 	errCannotCancel   = errors.New("job cannot be cancelled in its current phase")
+	errCannotAck      = errors.New("job does not require acknowledgement")
 	errBatchTooLarge  = fmt.Errorf("batch exceeds maximum of %d items", maxBatchSize)
 	errInvalidRequest = errors.New("invalid request")
 )
@@ -94,6 +99,21 @@ func terminal(phase string) bool {
 
 func cancellable(phase string) bool {
 	return phase == phaseQueued || phase == phasePreflight || phase == phaseCopying
+}
+
+func isAbnormalPhase(phase string) bool {
+	return phase == phaseFailed || phase == phaseReview || phase == phaseDoneWithWarnings
+}
+
+func needsAttention(j *Job) bool {
+	return isAbnormalPhase(j.Phase) && j.AcknowledgedAt == nil
+}
+
+func jobFinishTime(j *Job) time.Time {
+	if !j.UpdatedAt.IsZero() {
+		return j.UpdatedAt
+	}
+	return j.CreatedAt
 }
 
 func normalizeHash(h string) string {
@@ -130,89 +150,100 @@ type Event struct {
 }
 
 type Job struct {
-	ID            string        `json:"id"`
-	BatchID       string        `json:"batch_id,omitempty"`
-	RequestID     string        `json:"request_id,omitempty"`
-	Hash          string        `json:"hash"`
-	Name          string        `json:"name"`
-	SourceDir     string        `json:"source_dir"`
-	TargetDir     string        `json:"target_dir"`
-	Verify        bool          `json:"verify"`
-	DeleteSource  bool          `json:"delete_source"`
-	Phase         string        `json:"phase"`
-	Error         string        `json:"error,omitempty"`
-	Warnings      []string      `json:"warnings,omitempty"`
-	ResidualFiles []string      `json:"residual_files,omitempty"`
-	Readback      string        `json:"readback,omitempty"`
-	Tops          []string      `json:"tops,omitempty"`
-	Files         []FileItem    `json:"files,omitempty"`
-	TotalBytes    int64         `json:"total_bytes"`
-	CopiedBytes   int64         `json:"copied_bytes"`
-	SpeedBps      int64         `json:"speed_bps,omitempty"`
-	ETASeconds    int64         `json:"eta_seconds,omitempty"`
-	CopyStarted   *time.Time    `json:"copy_started,omitempty"`
-	CopyFinished  *time.Time    `json:"copy_finished,omitempty"`
-	MtimeNotKept  int           `json:"mtime_not_kept,omitempty"`
-	SwitchSeen    bool          `json:"switch_seen"`
-	WasRunning    bool          `json:"was_running"`
-	StoppedAt     *time.Time    `json:"stopped_at,omitempty"`
-	DowntimeMs    int64         `json:"downtime_ms,omitempty"`
-	Latency       *LatencyStats `json:"rpc_latency,omitempty"`
-	Events        []Event       `json:"events"`
-	CreatedAt     time.Time     `json:"created_at"`
-	UpdatedAt     time.Time     `json:"updated_at"`
+	ID             string        `json:"id"`
+	BatchID        string        `json:"batch_id,omitempty"`
+	RequestID      string        `json:"request_id,omitempty"`
+	Hash           string        `json:"hash"`
+	Name           string        `json:"name"`
+	SourceDir      string        `json:"source_dir"`
+	TargetDir      string        `json:"target_dir"`
+	Verify         bool          `json:"verify"`
+	DeleteSource   bool          `json:"delete_source"`
+	Phase          string        `json:"phase"`
+	Error          string        `json:"error,omitempty"`
+	Warnings       []string      `json:"warnings,omitempty"`
+	ResidualFiles  []string      `json:"residual_files,omitempty"`
+	Readback       string        `json:"readback,omitempty"`
+	Tops           []string      `json:"tops,omitempty"`
+	Files          []FileItem    `json:"files,omitempty"`
+	TotalBytes     int64         `json:"total_bytes"`
+	CopiedBytes    int64         `json:"copied_bytes"`
+	SpeedBps       int64         `json:"speed_bps,omitempty"`
+	ETASeconds     int64         `json:"eta_seconds,omitempty"`
+	CopyStarted    *time.Time    `json:"copy_started,omitempty"`
+	CopyFinished   *time.Time    `json:"copy_finished,omitempty"`
+	MtimeNotKept   int           `json:"mtime_not_kept,omitempty"`
+	SwitchSeen     bool          `json:"switch_seen"`
+	WasRunning     bool          `json:"was_running"`
+	StoppedAt      *time.Time    `json:"stopped_at,omitempty"`
+	DowntimeMs     int64         `json:"downtime_ms,omitempty"`
+	Latency        *LatencyStats `json:"rpc_latency,omitempty"`
+	Events         []Event       `json:"events"`
+	CreatedAt      time.Time     `json:"created_at"`
+	UpdatedAt      time.Time     `json:"updated_at"`
+	AcknowledgedAt *time.Time    `json:"acknowledged_at,omitempty"`
 
 	cancelRequested bool
 }
 
 // JobSummary is the compact view returned by GET /relocations (omits per-file details).
 type JobSummary struct {
-	ID            string     `json:"id"`
-	BatchID       string     `json:"batch_id,omitempty"`
-	Hash          string     `json:"hash"`
-	Name          string     `json:"name"`
-	SourceDir     string     `json:"source_dir"`
-	TargetDir     string     `json:"target_dir"`
-	Verify        bool       `json:"verify"`
-	DeleteSource  bool       `json:"delete_source"`
-	Phase         string     `json:"phase"`
-	Error         string     `json:"error,omitempty"`
-	Warnings      []string   `json:"warnings,omitempty"`
-	ResidualFiles []string   `json:"residual_files,omitempty"`
-	Readback      string     `json:"readback,omitempty"`
-	TotalBytes    int64      `json:"total_bytes"`
-	CopiedBytes   int64      `json:"copied_bytes"`
-	SpeedBps      int64      `json:"speed_bps,omitempty"`
-	ETASeconds    int64      `json:"eta_seconds,omitempty"`
-	MtimeNotKept  int        `json:"mtime_not_kept,omitempty"`
-	CopyStarted   *time.Time `json:"copy_started,omitempty"`
-	CopyFinished  *time.Time `json:"copy_finished,omitempty"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	ID             string     `json:"id"`
+	BatchID        string     `json:"batch_id,omitempty"`
+	Hash           string     `json:"hash"`
+	Name           string     `json:"name"`
+	SourceDir      string     `json:"source_dir"`
+	TargetDir      string     `json:"target_dir"`
+	Verify         bool       `json:"verify"`
+	DeleteSource   bool       `json:"delete_source"`
+	Phase          string     `json:"phase"`
+	Error          string     `json:"error,omitempty"`
+	Warnings       []string   `json:"warnings,omitempty"`
+	ResidualFiles  []string   `json:"residual_files,omitempty"`
+	Readback       string     `json:"readback,omitempty"`
+	TotalBytes     int64      `json:"total_bytes"`
+	CopiedBytes    int64      `json:"copied_bytes"`
+	SpeedBps       int64      `json:"speed_bps,omitempty"`
+	ETASeconds     int64      `json:"eta_seconds,omitempty"`
+	MtimeNotKept   int        `json:"mtime_not_kept,omitempty"`
+	CopyStarted    *time.Time `json:"copy_started,omitempty"`
+	CopyFinished   *time.Time `json:"copy_finished,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+	AcknowledgedAt *time.Time `json:"acknowledged_at,omitempty"`
+}
+
+func copyTimePtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	v := *t
+	return &v
 }
 
 func toJobSummary(j *Job) JobSummary {
 	s := JobSummary{
-		ID:           j.ID,
-		BatchID:      j.BatchID,
-		Hash:         j.Hash,
-		Name:         j.Name,
-		SourceDir:    j.SourceDir,
-		TargetDir:    j.TargetDir,
-		Verify:       j.Verify,
-		DeleteSource: j.DeleteSource,
-		Phase:        j.Phase,
-		Error:        j.Error,
-		Readback:     j.Readback,
-		TotalBytes:   j.TotalBytes,
-		CopiedBytes:  j.CopiedBytes,
-		SpeedBps:     j.SpeedBps,
-		ETASeconds:   j.ETASeconds,
-		MtimeNotKept: j.MtimeNotKept,
-		CopyStarted:  j.CopyStarted,
-		CopyFinished: j.CopyFinished,
-		CreatedAt:    j.CreatedAt,
-		UpdatedAt:    j.UpdatedAt,
+		ID:             j.ID,
+		BatchID:        j.BatchID,
+		Hash:           j.Hash,
+		Name:           j.Name,
+		SourceDir:      j.SourceDir,
+		TargetDir:      j.TargetDir,
+		Verify:         j.Verify,
+		DeleteSource:   j.DeleteSource,
+		Phase:          j.Phase,
+		Error:          j.Error,
+		Readback:       j.Readback,
+		TotalBytes:     j.TotalBytes,
+		CopiedBytes:    j.CopiedBytes,
+		SpeedBps:       j.SpeedBps,
+		ETASeconds:     j.ETASeconds,
+		MtimeNotKept:   j.MtimeNotKept,
+		CopyStarted:    copyTimePtr(j.CopyStarted),
+		CopyFinished:   copyTimePtr(j.CopyFinished),
+		CreatedAt:      j.CreatedAt,
+		UpdatedAt:      j.UpdatedAt,
+		AcknowledgedAt: copyTimePtr(j.AcknowledgedAt),
 	}
 	if len(j.Warnings) > 0 {
 		s.Warnings = append([]string(nil), j.Warnings...)
@@ -221,6 +252,51 @@ func toJobSummary(j *Job) JobSummary {
 		s.ResidualFiles = append([]string(nil), j.ResidualFiles...)
 	}
 	return s
+}
+
+type BatchCounts struct {
+	Done             int `json:"done"`
+	DoneWithWarnings int `json:"done_with_warnings"`
+	Failed           int `json:"failed"`
+	Cancelled        int `json:"cancelled"`
+	NeedsReview      int `json:"needs_review"`
+}
+
+type BatchSummary struct {
+	BatchID    string       `json:"batch_id"`
+	TargetDir  string       `json:"target_dir"`
+	CreatedAt  time.Time    `json:"created_at"`
+	FinishedAt time.Time    `json:"finished_at"`
+	TotalBytes int64        `json:"total_bytes"`
+	Counts     BatchCounts  `json:"counts"`
+	Jobs       []JobSummary `json:"jobs"`
+}
+
+type BatchListResponse struct {
+	Batches    []BatchSummary `json:"batches"`
+	NextBefore string         `json:"next_before"`
+}
+
+func encodeBatchCursor(finishedAt time.Time, batchID string) string {
+	raw := fmt.Sprintf("%d:%s", finishedAt.UTC().UnixNano(), batchID)
+	return base64.RawURLEncoding.EncodeToString([]byte(raw))
+}
+
+func decodeBatchCursor(cursor string) (int64, string, error) {
+	b, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return 0, "", fmt.Errorf("%w: invalid before cursor", errInvalidRequest)
+	}
+	s := string(b)
+	idx := strings.IndexByte(s, ':')
+	if idx <= 0 || idx == len(s)-1 {
+		return 0, "", fmt.Errorf("%w: invalid before cursor", errInvalidRequest)
+	}
+	ns, err := strconv.ParseInt(s[:idx], 10, 64)
+	if err != nil {
+		return 0, "", fmt.Errorf("%w: invalid before cursor", errInvalidRequest)
+	}
+	return ns, s[idx+1:], nil
 }
 
 type PreflightItem struct {
@@ -469,29 +545,48 @@ func (s *JobStore) reconcile(j *Job) {
 	_ = s.saveLocked(j)
 }
 
-// pruneHistoryLocked deletes terminal jobs older than retentionMaxAge or beyond
-// retentionMaxCount (newest kept). Active jobs are never pruned.
+// pruneEmptyBatchesLocked deletes batch records that no longer have any live jobs.
+func (s *JobStore) pruneEmptyBatchesLocked() {
+	batchesChanged := false
+	for reqID, rec := range s.batches {
+		anyAlive := false
+		for _, jid := range rec.JobIDs {
+			if _, ok := s.jobs[jid]; ok {
+				anyAlive = true
+				break
+			}
+		}
+		if !anyAlive {
+			delete(s.batches, reqID)
+			batchesChanged = true
+		}
+	}
+	if batchesChanged {
+		_ = s.saveBatchesLocked()
+	}
+}
+
+// pruneHistoryLocked deletes normal terminal jobs older than retentionMaxAge or beyond
+// retentionMaxCount (newest kept). Active jobs and unacknowledged abnormal jobs are exempt.
 func (s *JobStore) pruneHistoryLocked() {
 	now := s.nowFunc()
 	cutoff := now.Add(-s.retentionMaxAge)
 
 	var term []*Job
 	for _, j := range s.jobs {
-		if terminal(j.Phase) {
+		if terminal(j.Phase) && !needsAttention(j) {
 			term = append(term, j)
 		}
 	}
 	if len(term) == 0 {
+		s.pruneEmptyBatchesLocked()
 		return
 	}
 
 	var kept []*Job
 	var toDelete []*Job
 	for _, j := range term {
-		ts := j.UpdatedAt
-		if ts.IsZero() {
-			ts = j.CreatedAt
-		}
+		ts := jobFinishTime(j)
 		if ts.Before(cutoff) {
 			toDelete = append(toDelete, j)
 		} else {
@@ -501,7 +596,7 @@ func (s *JobStore) pruneHistoryLocked() {
 
 	if len(kept) > s.retentionMaxCount {
 		sort.Slice(kept, func(a, b int) bool {
-			ta, tb := kept[a].UpdatedAt, kept[b].UpdatedAt
+			ta, tb := jobFinishTime(kept[a]), jobFinishTime(kept[b])
 			if !ta.Equal(tb) {
 				return ta.After(tb)
 			}
@@ -514,6 +609,7 @@ func (s *JobStore) pruneHistoryLocked() {
 	}
 
 	if len(toDelete) == 0 {
+		s.pruneEmptyBatchesLocked()
 		return
 	}
 	for _, j := range toDelete {
@@ -521,24 +617,7 @@ func (s *JobStore) pruneHistoryLocked() {
 		_ = os.Remove(filepath.Join(s.dir, j.ID+".json"))
 	}
 
-	// Prune batch records whose jobs are all gone and older than cutoff.
-	batchesChanged := false
-	for reqID, rec := range s.batches {
-		anyAlive := false
-		for _, jid := range rec.JobIDs {
-			if _, ok := s.jobs[jid]; ok {
-				anyAlive = true
-				break
-			}
-		}
-		if !anyAlive && rec.CreatedAt.Before(cutoff) {
-			delete(s.batches, reqID)
-			batchesChanged = true
-		}
-	}
-	if batchesChanged {
-		_ = s.saveBatchesLocked()
-	}
+	s.pruneEmptyBatchesLocked()
 }
 
 // Preflight performs a strictly read-only evaluation of hashes against target (D5).
@@ -1081,22 +1160,22 @@ func (s *JobStore) Get(id string) *Job {
 	return nil
 }
 
-// List returns job summaries filtered by state ("active", "recent", or "" for all).
+// List returns job summaries filtered by state ("active" or "attention").
 func (s *JobStore) List(state string) ([]JobSummary, error) {
-	if state != "" && state != "active" && state != "recent" {
-		return nil, fmt.Errorf("%w: state must be active or recent", errInvalidRequest)
+	if state != "active" && state != "attention" {
+		return nil, fmt.Errorf("%w: state must be active or attention", errInvalidRequest)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := make([]JobSummary, 0, len(s.jobs))
+	out := make([]JobSummary, 0)
 	for _, j := range s.jobs {
 		switch state {
 		case "active":
 			if terminal(j.Phase) {
 				continue
 			}
-		case "recent":
-			if !terminal(j.Phase) {
+		case "attention":
+			if !needsAttention(j) {
 				continue
 			}
 		}
@@ -1111,8 +1190,15 @@ func (s *JobStore) List(state string) ([]JobSummary, error) {
 		})
 	} else {
 		sort.Slice(out, func(a, b int) bool {
-			if !out[a].UpdatedAt.Equal(out[b].UpdatedAt) {
-				return out[a].UpdatedAt.After(out[b].UpdatedAt)
+			ta, tb := out[a].UpdatedAt, out[b].UpdatedAt
+			if ta.IsZero() {
+				ta = out[a].CreatedAt
+			}
+			if tb.IsZero() {
+				tb = out[b].CreatedAt
+			}
+			if !ta.Equal(tb) {
+				return ta.After(tb)
 			}
 			return out[a].ID > out[b].ID
 		})
@@ -1120,16 +1206,190 @@ func (s *JobStore) List(state string) ([]JobSummary, error) {
 	return out, nil
 }
 
-func (s *JobStore) ActiveCount() int {
+// ListBatches returns finished batches (all jobs terminal) ordered by finish time descending.
+func (s *JobStore) ListBatches(limit int, before string) (*BatchListResponse, error) {
+	if limit < 1 || limit > maxBatchPageLimit {
+		return nil, fmt.Errorf("%w: limit must be between 1 and %d", errInvalidRequest, maxBatchPageLimit)
+	}
+	var hasCursor bool
+	var cursorNs int64
+	var cursorID string
+	if before != "" {
+		ns, bid, err := decodeBatchCursor(before)
+		if err != nil {
+			return nil, err
+		}
+		hasCursor = true
+		cursorNs = ns
+		cursorID = bid
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	n := 0
+
+	type batchGroup struct {
+		batchID   string
+		jobs      []*Job
+		hasActive bool
+	}
+	groups := map[string]*batchGroup{}
 	for _, j := range s.jobs {
+		key := j.BatchID
+		if key == "" {
+			key = j.ID
+		}
+		g := groups[key]
+		if g == nil {
+			g = &batchGroup{batchID: key}
+			groups[key] = g
+		}
 		if !terminal(j.Phase) {
-			n++
+			g.hasActive = true
+		}
+		g.jobs = append(g.jobs, j)
+	}
+
+	finished := make([]BatchSummary, 0, len(groups))
+	for _, g := range groups {
+		if g.hasActive || len(g.jobs) == 0 {
+			continue
+		}
+		sort.Slice(g.jobs, func(a, b int) bool {
+			if !g.jobs[a].CreatedAt.Equal(g.jobs[b].CreatedAt) {
+				return g.jobs[a].CreatedAt.Before(g.jobs[b].CreatedAt)
+			}
+			return g.jobs[a].ID < g.jobs[b].ID
+		})
+		summary := BatchSummary{
+			BatchID:    g.batchID,
+			TargetDir:  g.jobs[0].TargetDir,
+			CreatedAt:  g.jobs[0].CreatedAt,
+			FinishedAt: jobFinishTime(g.jobs[0]),
+			Jobs:       make([]JobSummary, 0, len(g.jobs)),
+		}
+		for _, j := range g.jobs {
+			if j.CreatedAt.Before(summary.CreatedAt) {
+				summary.CreatedAt = j.CreatedAt
+			}
+			ft := jobFinishTime(j)
+			if ft.After(summary.FinishedAt) {
+				summary.FinishedAt = ft
+			}
+			summary.TotalBytes += j.TotalBytes
+			switch j.Phase {
+			case phaseDone:
+				summary.Counts.Done++
+			case phaseDoneWithWarnings:
+				summary.Counts.DoneWithWarnings++
+			case phaseFailed:
+				summary.Counts.Failed++
+			case phaseCancelled:
+				summary.Counts.Cancelled++
+			case phaseReview:
+				summary.Counts.NeedsReview++
+			}
+			summary.Jobs = append(summary.Jobs, toJobSummary(s.enrichProgressLocked(j)))
+		}
+		finished = append(finished, summary)
+	}
+
+	sort.Slice(finished, func(a, b int) bool {
+		na := finished[a].FinishedAt.UTC().UnixNano()
+		nb := finished[b].FinishedAt.UTC().UnixNano()
+		if na != nb {
+			return na > nb
+		}
+		return finished[a].BatchID > finished[b].BatchID
+	})
+
+	filtered := finished
+	if hasCursor {
+		filtered = make([]BatchSummary, 0, len(finished))
+		for _, b := range finished {
+			ns := b.FinishedAt.UTC().UnixNano()
+			if ns < cursorNs || (ns == cursorNs && b.BatchID < cursorID) {
+				filtered = append(filtered, b)
+			}
 		}
 	}
-	return n
+
+	nextBefore := ""
+	if len(filtered) > limit {
+		filtered = filtered[:limit]
+		last := filtered[limit-1]
+		nextBefore = encodeBatchCursor(last.FinishedAt, last.BatchID)
+	}
+	if filtered == nil {
+		filtered = []BatchSummary{}
+	}
+	return &BatchListResponse{
+		Batches:    filtered,
+		NextBefore: nextBefore,
+	}, nil
+}
+
+// Ack marks an unacknowledged abnormal terminal job as acknowledged.
+func (s *JobStore) Ack(id string) (*JobSummary, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j := s.jobs[id]
+	if j == nil {
+		return nil, errJobNotFound
+	}
+	if !needsAttention(j) {
+		return nil, errCannotAck
+	}
+	now := s.nowFunc()
+	prevEvents := append([]Event(nil), j.Events...)
+	j.AcknowledgedAt = &now
+	s.event(j, "acknowledged")
+	if err := s.writeJobLocked(j); err != nil {
+		j.AcknowledgedAt = nil
+		j.Events = prevEvents
+		return nil, err
+	}
+	summary := toJobSummary(s.enrichProgressLocked(j))
+	s.pruneHistoryLocked()
+	return &summary, nil
+}
+
+// ClearFinished removes done, cancelled, and acknowledged abnormal jobs and any empty batches.
+func (s *JobStore) ClearFinished() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	removed := 0
+	for id, j := range s.jobs {
+		if terminal(j.Phase) && !needsAttention(j) {
+			delete(s.jobs, id)
+			_ = os.Remove(filepath.Join(s.dir, id+".json"))
+			removed++
+		}
+	}
+	s.pruneEmptyBatchesLocked()
+	return removed
+}
+
+func (s *JobStore) JobCounts() (active, attention int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, j := range s.jobs {
+		if !terminal(j.Phase) {
+			active++
+		} else if needsAttention(j) {
+			attention++
+		}
+	}
+	return active, attention
+}
+
+func (s *JobStore) ActiveCount() int {
+	active, _ := s.JobCounts()
+	return active
+}
+
+func (s *JobStore) AttentionCount() int {
+	_, attention := s.JobCounts()
+	return attention
 }
 
 func (s *JobStore) enrichProgressLocked(j *Job) *Job {
@@ -1181,9 +1441,13 @@ func (s *JobStore) event(j *Job, msg string) {
 	log.Printf("job %s [%s] %s", j.ID, j.Phase, msg)
 }
 
+func (s *JobStore) writeJobLocked(j *Job) error {
+	return writeJSONAtomic(filepath.Join(s.dir, j.ID+".json"), j, 0o600)
+}
+
 func (s *JobStore) saveLocked(j *Job) error {
 	j.UpdatedAt = s.nowFunc()
-	return writeJSONAtomic(filepath.Join(s.dir, j.ID+".json"), j, 0o600)
+	return s.writeJobLocked(j)
 }
 
 func (s *JobStore) removeStaging(targetDir string, tops []string) {

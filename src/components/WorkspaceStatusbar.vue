@@ -5,22 +5,30 @@ import { useI18n } from 'vue-i18n';
 import { useAppStore } from '../stores/app';
 import { formatBytes } from '../domain/torrents';
 import { nonnegativeNumber } from '../domain/status';
-import { summarizeRelocationBatches } from '../domain/relocation';
 import { version } from '../../package.json';
 const app = useAppStore(),
   { t } = useI18n();
 const connected = computed(() => app.ready && !app.stale && !app.connecting);
 const outdated = computed(() => app.stale || app.connecting);
+const relocationBadgeKind = computed<'active' | 'attention' | 'done' | 'offline'>(() => {
+  if (app.activeRelocationJobs.length > 0) return 'active';
+  if (app.attentionRelocationJobs.length > 0) return 'attention';
+  if (app.relocationJustFinished) return 'done';
+  return 'offline';
+});
 const relocationBadgeText = computed(() => {
   const activeCount = app.activeRelocationJobs.length;
   if (activeCount > 0) {
-    const activeBatches = summarizeRelocationBatches(app.relocationJobs).filter(
-      (b) => b.activeCount > 0,
-    );
-    const total = activeBatches.reduce((sum, b) => sum + b.totalCount, 0);
-    const done = activeBatches.reduce((sum, b) => sum + b.doneCount, 0);
+    const { done, total } = app.activeRelocationProgress;
     if (total > 0) return t('relocationBadge', { done, total });
     return t('relocationBadgeActive', { count: activeCount });
+  }
+  const attentionCount = app.attentionRelocationJobs.length;
+  if (attentionCount > 0) {
+    return t('relocationBadgeAttention', { count: attentionCount });
+  }
+  if (app.relocationJustFinished) {
+    return t('relocationBadgeDone');
   }
   return app.helperState === 'offline'
     ? `${t('relocations')} (${t('helperState_offline')})`
@@ -69,7 +77,12 @@ const spaceHint = computed(() =>
         v-if="app.showRelocationEntry"
         type="button"
         class="statusbar-item statusbar-relocation"
-        :class="{ 'is-offline': app.helperState === 'offline' }"
+        :class="{
+          'is-offline': app.helperState === 'offline',
+          'is-attention': relocationBadgeKind === 'attention',
+          'is-done': relocationBadgeKind === 'done',
+        }"
+        :data-relocation-badge="relocationBadgeKind"
         data-testid="statusbar-relocation"
         :title="t('relocationPanelTitle')"
         @click="app.setRelocationPanelOpen(true)"

@@ -1298,34 +1298,57 @@ func TestHistoryRetentionByAgeAndCount(t *testing.T) {
 	fx.store.retentionMaxAge = 30 * 24 * time.Hour
 	fx.store.nowFunc = func() time.Time { return now }
 
-	// Seed 1 active job, 1 expired terminal job (31 days old), and 5 recent terminal jobs.
+	// Seed 1 active job, 1 expired terminal job (31 days old), 2 old unacknowledged abnormal jobs,
+	// 1 expired acknowledged abnormal job, and 5 recent terminal jobs, plus batch records.
 	fx.store.mu.Lock()
-	active := &Job{ID: "active-1", Hash: testHash, Phase: phaseQueued, CreatedAt: now.Add(-40 * 24 * time.Hour), UpdatedAt: now.Add(-40 * 24 * time.Hour), Events: []Event{}}
+	active := &Job{ID: "active-1", BatchID: "b-active", Hash: testHash, Phase: phaseQueued, CreatedAt: now.Add(-40 * 24 * time.Hour), UpdatedAt: now.Add(-40 * 24 * time.Hour), Events: []Event{}}
 	fx.store.jobs[active.ID] = active
 	_ = writeJSONAtomic(filepath.Join(fx.store.dir, active.ID+".json"), active, 0o600)
 
-	expired := &Job{ID: "expired-1", Hash: testHash2, Phase: phaseDone, CreatedAt: now.Add(-31 * 24 * time.Hour), UpdatedAt: now.Add(-31 * 24 * time.Hour), Events: []Event{}}
+	expired := &Job{ID: "expired-1", BatchID: "b-expired", Hash: testHash2, Phase: phaseDone, CreatedAt: now.Add(-31 * 24 * time.Hour), UpdatedAt: now.Add(-31 * 24 * time.Hour), Events: []Event{}}
 	fx.store.jobs[expired.ID] = expired
 	_ = writeJSONAtomic(filepath.Join(fx.store.dir, expired.ID+".json"), expired, 0o600)
 
+	unackedOldFail := &Job{ID: "unacked-fail", BatchID: "b-unacked", Hash: testHash2, Phase: phaseFailed, Error: "boom", CreatedAt: now.Add(-45 * 24 * time.Hour), UpdatedAt: now.Add(-45 * 24 * time.Hour), Events: []Event{}}
+	fx.store.jobs[unackedOldFail.ID] = unackedOldFail
+	_ = writeJSONAtomic(filepath.Join(fx.store.dir, unackedOldFail.ID+".json"), unackedOldFail, 0o600)
+
+	unackedOldWarn := &Job{ID: "unacked-warn", BatchID: "b-unacked", Hash: testHash3, Phase: phaseDoneWithWarnings, Warnings: []string{"w"}, CreatedAt: now.Add(-40 * 24 * time.Hour), UpdatedAt: now.Add(-40 * 24 * time.Hour), Events: []Event{}}
+	fx.store.jobs[unackedOldWarn.ID] = unackedOldWarn
+	_ = writeJSONAtomic(filepath.Join(fx.store.dir, unackedOldWarn.ID+".json"), unackedOldWarn, 0o600)
+
+	ackedAt := now.Add(-1 * time.Hour)
+	ackedOldReview := &Job{ID: "acked-review", BatchID: "b-acked", Hash: testHash3, Phase: phaseReview, AcknowledgedAt: &ackedAt, CreatedAt: now.Add(-35 * 24 * time.Hour), UpdatedAt: now.Add(-35 * 24 * time.Hour), Events: []Event{}}
+	fx.store.jobs[ackedOldReview.ID] = ackedOldReview
+	_ = writeJSONAtomic(filepath.Join(fx.store.dir, ackedOldReview.ID+".json"), ackedOldReview, 0o600)
+
 	for i := 1; i <= 5; i++ {
 		ts := now.Add(-time.Duration(6-i) * time.Hour)
-		j := &Job{ID: fmt.Sprintf("term-%d", i), Hash: testHash3, Phase: phaseDone, CreatedAt: ts, UpdatedAt: ts, Events: []Event{}}
+		j := &Job{ID: fmt.Sprintf("term-%d", i), BatchID: fmt.Sprintf("b-term-%d", i), Hash: testHash3, Phase: phaseDone, CreatedAt: ts, UpdatedAt: ts, Events: []Event{}}
 		fx.store.jobs[j.ID] = j
 		_ = writeJSONAtomic(filepath.Join(fx.store.dir, j.ID+".json"), j, 0o600)
 	}
+	fx.store.batches["req-expired"] = &batchRecord{BatchID: "b-expired", RequestID: "req-expired", JobIDs: []string{"expired-1"}, CreatedAt: now.Add(-31 * 24 * time.Hour)}
+	fx.store.batches["req-term-1"] = &batchRecord{BatchID: "b-term-1", RequestID: "req-term-1", JobIDs: []string{"term-1"}, CreatedAt: now.Add(-5 * time.Hour)}
+	fx.store.batches["req-unacked"] = &batchRecord{BatchID: "b-unacked", RequestID: "req-unacked", JobIDs: []string{"unacked-fail", "unacked-warn"}, CreatedAt: now.Add(-45 * 24 * time.Hour)}
+	_ = fx.store.saveBatchesLocked()
+
 	fx.store.pruneHistoryLocked()
 	fx.store.mu.Unlock()
 
-	// Active job must survive even though its timestamp is > 30 days old.
-	if fx.store.Get("active-1") == nil {
-		t.Fatal("active job must never be pruned")
+	// Active job and unacknowledged abnormal jobs must survive even though > 30 days old and > max count.
+	for _, survive := range []string{"active-1", "unacked-fail", "unacked-warn"} {
+		if fx.store.Get(survive) == nil {
+			t.Fatalf("job %s must never be pruned", survive)
+		}
 	}
-	// Expired job must be pruned from memory and disk.
-	if fx.store.Get("expired-1") != nil || exists(filepath.Join(fx.store.dir, "expired-1.json")) {
-		t.Fatal("expired terminal job must be pruned")
+	// Expired normal job and expired acknowledged abnormal job must be pruned from memory and disk.
+	for _, gone := range []string{"expired-1", "acked-review"} {
+		if fx.store.Get(gone) != nil || exists(filepath.Join(fx.store.dir, gone+".json")) {
+			t.Fatalf("expired job %s must be pruned", gone)
+		}
 	}
-	// Only newest 3 of term-1..term-5 should remain (term-3, term-4, term-5).
+	// Unacknowledged jobs must not consume retentionMaxCount slots: all 3 newest normal terminal jobs stay.
 	for _, gone := range []string{"term-1", "term-2"} {
 		if fx.store.Get(gone) != nil || exists(filepath.Join(fx.store.dir, gone+".json")) {
 			t.Errorf("old terminal job %s should be pruned", gone)
@@ -1336,8 +1359,26 @@ func TestHistoryRetentionByAgeAndCount(t *testing.T) {
 			t.Errorf("newest terminal job %s should be kept", kept)
 		}
 	}
-	// Confirm default retention constants match spec (30 days / 500 entries).
-	if defaultRetainAge != 30*24*time.Hour || defaultRetainMax != 500 {
+	// Empty batch records (even recent ones whose jobs were pruned by count) must be removed.
+	fx.store.mu.Lock()
+	_, hasExpiredBatch := fx.store.batches["req-expired"]
+	_, hasTerm1Batch := fx.store.batches["req-term-1"]
+	_, hasUnackedBatch := fx.store.batches["req-unacked"]
+	fx.store.mu.Unlock()
+	if hasExpiredBatch || hasTerm1Batch || !hasUnackedBatch {
+		t.Fatalf("unexpected batch retention: expired=%v term1=%v unacked=%v", hasExpiredBatch, hasTerm1Batch, hasUnackedBatch)
+	}
+
+	// Once an old abnormal job is acknowledged, it becomes eligible for retention pruning.
+	if _, err := fx.store.Ack("unacked-fail"); err != nil {
+		t.Fatalf("ack unacked-fail: %v", err)
+	}
+	if fx.store.Get("unacked-fail") != nil || exists(filepath.Join(fx.store.dir, "unacked-fail.json")) {
+		t.Fatalf("acknowledged expired job should be pruned")
+	}
+
+	// Confirm default retention constants match spec (30 days / 200 entries).
+	if defaultRetainAge != 30*24*time.Hour || defaultRetainMax != 200 {
 		t.Fatalf("unexpected default retention: age=%v max=%d", defaultRetainAge, defaultRetainMax)
 	}
 }

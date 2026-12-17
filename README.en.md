@@ -129,9 +129,9 @@ Prerequisites: Transmission is installed and running, its original Web UI is rea
 
 Use the **Release attachment**, which embeds the complete offline package. The same-named file in the source repository is a development entry point. Initial integration may briefly interrupt transfers during a service restart. No development runtime or replacement Transmission image is needed on the NAS.
 
-**Synology login page and helper route:** Starting with `2.0.0-installer.5`, the default `--login-page auto` uses DSM's system nginx for supported SynoCommunity 4.1.4-32 / 4.1.5-33 installations originally using port 9091 with authentication enabled. The browser entry stays on 9091 and RPC moves to 9093; existing credentials are retained. Starting with `2.2.0`, the login entry template upgrades to v2 (adding the same-origin `/transmission/helper/` route); re-running the installer upgrades existing v1 entries automatically and rolls back to v1 on failure. Docker does not receive this login proxy automatically. See the [integrated installer guide](docs/integrated-installer.md) for details (Chinese).
+**Synology login page and helper route:** Starting with `2.0.0-installer.5`, the default `--login-page auto` uses DSM's system nginx for supported SynoCommunity 4.1.4-32 / 4.1.5-33 installations originally using port 9091 with authentication enabled. The browser entry stays on 9091 and RPC moves to 9093; existing credentials are retained. Starting with `2.2.1`, the login entry template upgrades to v2 (adding the same-origin `/transmission/helper/` route); re-running the installer upgrades existing v1 entries automatically and rolls back to v1 on failure. Docker does not receive this login proxy automatically. See the [integrated installer guide](docs/integrated-installer.md) for details (Chinese).
 
-**Optional DSM background relocation package (SPK):** Starting with `2.2.0`, GitHub Releases also include `twui-helper-1.0.0-0001-x86_64.spk` and its `.sha256` checksum (DSM 7.0+ x86_64 with the integrated login entry only). To move large torrents across volumes or to USB drives without freezing Transmission, upgrade the integrated installer to 2.2.0 first, then install the SPK manually in Package Center and grant shared folder permissions; see [the helper guide](docs/helper.md) (Chinese).
+**Optional DSM background relocation package (SPK):** Starting with `2.2.1`, GitHub Releases also include `twui-helper-1.0.0-0002-x86_64.spk` and its `.sha256` checksum (DSM 7.0+ x86_64 with the integrated login entry only). To move large torrents across volumes or to USB drives without freezing Transmission, upgrade the integrated installer to 2.2.1 first, then install the SPK manually in Package Center and grant shared folder permissions; see [the helper guide](docs/helper.md) (Chinese).
 
 ### 2. Manual Docker / Compose integration
 
@@ -359,7 +359,7 @@ Detailed references below are currently maintained in Chinese. This English READ
 - [Integrated installer options and restore](docs/integrated-installer.md)
 - [Synology packages and containers](docs/synology.md)
 - [Synology helper service and background relocation](docs/helper.md)
-- [Release 2.2.0 notes](docs/release-2.2.0.md)
+- [Release 2.2.1 notes](docs/release-2.2.1.md)
 - [Migration and storage semantics](docs/migration.md)
 - [Architecture](docs/architecture.md) · [Theme design](docs/theme-design.md)
 - [Testing and reproduction](docs/validation.md) · [Validation evidence](docs/validation-evidence/README.md)

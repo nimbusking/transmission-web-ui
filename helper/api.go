@@ -7,6 +7,8 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -35,8 +37,11 @@ func newAPIServer(auth *Authenticator, roots *Roots, settings *SettingsStore, jo
 	s.mux.HandleFunc("POST "+apiPrefix+"/relocations/preflight", s.requireAuth(s.handlePreflight))
 	s.mux.HandleFunc("POST "+apiPrefix+"/relocations", s.requireAuth(s.handleSubmitBatch))
 	s.mux.HandleFunc("GET "+apiPrefix+"/relocations", s.requireAuth(s.handleListJobs))
+	s.mux.HandleFunc("GET "+apiPrefix+"/relocations/batches", s.requireAuth(s.handleListBatches))
+	s.mux.HandleFunc("POST "+apiPrefix+"/relocations/clear", s.requireAuth(s.handleClearFinished))
 	s.mux.HandleFunc("GET "+apiPrefix+"/relocations/{id}", s.requireAuth(s.handleGetJob))
 	s.mux.HandleFunc("POST "+apiPrefix+"/relocations/{id}/cancel", s.requireAuth(s.handleCancelJob))
+	s.mux.HandleFunc("POST "+apiPrefix+"/relocations/{id}/ack", s.requireAuth(s.handleAckJob))
 	s.mux.HandleFunc("POST "+apiPrefix+"/diagnostics/roots", s.requireAuth(s.handleDiagnoseRoots))
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "endpoint not found")
@@ -106,6 +111,7 @@ func (s *apiServer) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 
 func (s *apiServer) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	st := s.settings.Get()
+	active, attention := s.jobs.JobCounts()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"service":               serviceName,
 		"version":               version,
@@ -114,7 +120,8 @@ func (s *apiServer) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		"limit_mbps":            st.LimitMBps,
 		"delete_source_default": st.DeleteSourceDefault,
 		"roots":                 s.roots.Statuses(),
-		"active_jobs":           s.jobs.ActiveCount(),
+		"active_jobs":           active,
+		"attention_jobs":        attention,
 	})
 }
 
@@ -187,6 +194,53 @@ func (s *apiServer) handleListJobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"jobs": list})
+}
+
+func (s *apiServer) handleListBatches(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit := defaultBatchPageLimit
+	if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
+		n, err := strconv.Atoi(rawLimit)
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, "invalid_request", "limit must be an integer")
+			return
+		}
+		limit = n
+	}
+	before := strings.TrimSpace(q.Get("before"))
+	resp, err := s.jobs.ListBatches(limit, before)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *apiServer) handleAckJob(w http.ResponseWriter, r *http.Request) {
+	if !checkOptionalJSONBody(w, r) {
+		return
+	}
+	summary, err := s.jobs.Ack(r.PathValue("id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, errJobNotFound):
+			writeAPIError(w, http.StatusNotFound, "not_found", err.Error())
+		case errors.Is(err, errCannotAck):
+			writeAPIError(w, http.StatusConflict, "cannot_ack", err.Error())
+		default:
+			writeAPIError(w, http.StatusInternalServerError, "internal_error", err.Error())
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, summary)
+}
+
+func (s *apiServer) handleClearFinished(w http.ResponseWriter, r *http.Request) {
+	if !checkOptionalJSONBody(w, r) {
+		return
+	}
+	removed := s.jobs.ClearFinished()
+	writeJSON(w, http.StatusOK, map[string]any{"removed": removed})
 }
 
 func (s *apiServer) handleGetJob(w http.ResponseWriter, r *http.Request) {

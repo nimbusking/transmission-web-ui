@@ -135,7 +135,30 @@ async function signInLab(page: Page) {
     await loginBtn.click();
   }
   await expect(connection).toContainText('已连接', { timeout: 20000 });
-  await expect(page.getByTestId('statusbar-relocation')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByTestId('toolbar-relocations')).toBeVisible({ timeout: 20000 });
+}
+
+async function waitForRecentJobPhase(
+  panel: ReturnType<Page['getByTestId']>,
+  jobName: string,
+  expectedPhase: string,
+  timeout = 60000,
+) {
+  await expect(
+    panel.locator('[data-testid="relocation-section-active"] .relocation-job-card', {
+      hasText: jobName,
+    }),
+  ).toHaveCount(0, { timeout });
+  const recentSection = panel.getByTestId('relocation-section-recent');
+  await expect(recentSection).toBeVisible({ timeout: 15000 });
+  const firstToggle = recentSection.getByTestId('relocation-batch-toggle').first();
+  if ((await firstToggle.getAttribute('aria-expanded')) !== 'true') {
+    await firstToggle.click();
+  }
+  const jobCard = recentSection.locator('.relocation-job-card', { hasText: jobName }).first();
+  await expect(jobCard.getByTestId('relocation-job-phase')).toContainText(expectedPhase, {
+    timeout: 15000,
+  });
 }
 
 test.describe('Real helper lab end-to-end flows', () => {
@@ -225,10 +248,7 @@ test.describe('Real helper lab end-to-end flows', () => {
 
     const panel = page.getByTestId('relocation-panel');
     await expect(panel).toBeVisible();
-    const jobCard = panel.locator('.relocation-job-card', { hasText: 'E2eSuccess.bin' }).first();
-    await expect(jobCard.getByTestId('relocation-job-phase')).toContainText('已完成', {
-      timeout: 60000,
-    });
+    await waitForRecentJobPhase(panel, 'E2eSuccess.bin', '已完成', 60000);
     expect(await getTorrentDir(hashes.success)).toBe(ROOT_B);
   });
 
@@ -268,12 +288,7 @@ test.describe('Real helper lab end-to-end flows', () => {
 
     const panel = page.getByTestId('relocation-panel');
     await expect(panel).toBeVisible();
-    const jobCard = panel
-      .locator('.relocation-job-card', { hasText: 'E2eMixedHelper.bin' })
-      .first();
-    await expect(jobCard.getByTestId('relocation-job-phase')).toContainText('已完成', {
-      timeout: 60000,
-    });
+    await waitForRecentJobPhase(panel, 'E2eMixedHelper.bin', '已完成', 60000);
     expect(await getTorrentDir(hashes.mixedHelper)).toBe(ROOT_B);
     expect(await getTorrentDir(hashes.incomplete)).toBe(ROOT_A);
   });
@@ -318,9 +333,7 @@ test.describe('Real helper lab end-to-end flows', () => {
       await page.getByTestId('statusbar-relocation').click();
       await expect(panel).toBeVisible();
       await jobCard.getByTestId('relocation-cancel-btn').click();
-      await expect(jobCard.getByTestId('relocation-job-phase')).toContainText('已取消', {
-        timeout: 30000,
-      });
+      await waitForRecentJobPhase(panel, 'E2eCancel.bin', '已取消', 30000);
 
       await page.keyboard.press('Escape');
       await expect(row.locator('[data-relocating-tag]')).toHaveCount(0);
@@ -388,9 +401,7 @@ test.describe('Real helper lab end-to-end flows', () => {
       await expect(panel.getByTestId('relocation-offline-alert')).toHaveCount(0, {
         timeout: 30000,
       });
-      await expect(jobCard.getByTestId('relocation-job-phase')).toContainText('已完成', {
-        timeout: 90000,
-      });
+      await waitForRecentJobPhase(panel, 'E2eOffline.bin', '已完成', 90000);
       expect(await getTorrentDir(hashes.offline)).toBe(ROOT_B);
     } finally {
       if (helperStopped) compose(['start', 'helper']);
