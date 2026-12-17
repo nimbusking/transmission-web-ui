@@ -1,6 +1,8 @@
 # 设计
 
-**Transmission Web UI 2.2.0 · 群晖旁路服务 twui-helper 1.0.0 · 后台迁移**
+**Transmission Web UI 2.2.1 · 群晖旁路服务 twui-helper 1.0.0（SPK 1.0.0-0002）· 后台迁移**
+
+> 版本说明：2.2.0 只作为 NAS 验收构建安装在用户的 DS923+ 上，没有公开发布。验收中发现的问题（见 D7 copying、D8、D15）在 2.2.1 修复，2.2.1 是第一个公开版本。helper 1.0.0 同样没有公开发布过，API v1 在 2.2.1 中按 D6 调整，不需要兼容 SPK 1.0.0-0001。
 
 ## Context
 
@@ -117,17 +119,21 @@ twui-helper ──文件读写──> 已授权的共享文件夹
 
 前缀 `/transmission/helper/v1`。所有响应为 JSON，错误格式为 `{"error":{"code":"…","message":"…"}}`。
 
-| 方法与路径                              | 说明                                                                                                                                                              |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /health`                           | `{service:"twui-helper", version, api:1}`，无需认证                                                                                                               |
-| `GET /status`                           | 版本、`enabled`、`limit_mbps`、`delete_source_default`、各根目录状态、活动作业数                                                                                  |
-| `PUT /settings`                         | 修改 `enabled`、`limit_mbps`（0–10000）、`delete_source_default`                                                                                                  |
-| `POST /relocations/preflight`           | `{hashes[], target}` → 每项的 `{hash, name, route, reason?, bytes}`，以及汇总                                                                                     |
-| `POST /relocations`                     | `{hashes[], target, verify, delete_source, request_id}` → `{batch_id, jobs[]}`；只接受预检结果为 `helper` 的项；`request_id` 用于幂等，同一 ID 重复提交返回原批次 |
-| `GET /relocations?state=active\|recent` | 作业摘要列表（不含逐文件明细）                                                                                                                                    |
-| `GET /relocations/{id}`                 | 作业详情：阶段、字节、速度、预计剩余时间、事件、错误                                                                                                              |
-| `POST /relocations/{id}/cancel`         | 只在 `queued`、`preflight`、`copying` 阶段允许，否则返回 409                                                                                                      |
-| `POST /diagnostics/roots`               | 在每个根目录内创建并删除一个临时文件，报告文件系统类型和结果                                                                                                      |
+| 方法与路径                                | 说明                                                                                                                                                              |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`                             | `{service:"twui-helper", version, api:1}`，无需认证                                                                                                               |
+| `GET /status`                             | 版本、`enabled`、`limit_mbps`、`delete_source_default`、各根目录状态、活动作业数、待处理作业数（`attention_jobs`）                                                |
+| `PUT /settings`                           | 修改 `enabled`、`limit_mbps`（0–10000）、`delete_source_default`                                                                                                  |
+| `POST /relocations/preflight`             | `{hashes[], target}` → 每项的 `{hash, name, route, reason?, bytes}`，以及汇总                                                                                     |
+| `POST /relocations`                       | `{hashes[], target, verify, delete_source, request_id}` → `{batch_id, jobs[]}`；只接受预检结果为 `helper` 的项；`request_id` 用于幂等，同一 ID 重复提交返回原批次 |
+| `GET /relocations?state=active`           | 全部活动作业摘要（不含逐文件明细）                                                                                                                                |
+| `GET /relocations?state=attention`        | 需要处理且未确认的终态作业（`failed`、`needs_review`、`done_with_warnings`）                                                                                      |
+| `GET /relocations/batches?limit=&before=` | 已结束批次摘要，按结束时间倒序分页：`{batches[], next_before}`；`limit` 默认 20、上限 100；每个批次含目标目录、开始/结束时间、各终态计数和总字节（见 D15）        |
+| `POST /relocations/{id}/ack`              | 确认一条需要处理的作业；之后它按普通终态作业对待                                                                                                                  |
+| `POST /relocations/clear`                 | 删除已结束且无需处理的记录（`done`、`cancelled` 与已确认的异常作业），返回删除数量；未确认的异常作业和活动作业不受影响                                            |
+| `GET /relocations/{id}`                   | 作业详情：阶段、字节、速度、预计剩余时间、事件、错误                                                                                                              |
+| `POST /relocations/{id}/cancel`           | 只在 `queued`、`preflight`、`copying` 阶段允许，否则返回 409                                                                                                      |
+| `POST /diagnostics/roots`                 | 在每个根目录内创建并删除一个临时文件，报告文件系统类型和结果                                                                                                      |
 
 ### D7 作业状态机
 
@@ -142,7 +148,8 @@ queued → preflight → copying → publishing → switching → [verifying] �
 
 - **执行顺序**：全局一个工作者，按提交顺序串行执行，不并发复制。
 - **preflight**：执行前再预检一次。任务状态与提交时不一致就失败，不做任何写入。
-- **copying**：写入 `<顶层名>.twui-partial`；用 `O_EXCL` 创建文件；按 4 MiB 块读写，同时计算 SHA-256；`fsync` 后尽量丢弃缓存（D8），再读回比对；按 `limit_mbps` 限速；尽量保留修改时间，失败只计数并记警告。
+- **copying**：写入 `<顶层名>.twui-partial`；用 `O_EXCL` 创建文件；按 4 MiB 块读写，同时计算 SHA-256；每写入 32 MiB 执行一次 `fdatasync` 并丢弃这一段的缓存（D8）；末尾完整 `fsync`、丢弃整个文件的缓存，再读回比对；按 `limit_mbps` 限速，刷盘耗时计入限速预算；尽量保留修改时间，失败只计数并记警告，作业仍以 `done` 结束。
+  - **不修改权限**：目标文件和目录不执行 `chmod`/`chown`，按目标目录继承权限。群晖上对文件 `chmod` 会把它从 ACL 模式切回 Linux 权限模式，迁移后的文件将不再继承共享文件夹权限（NAS 验收中发现）。
 - **publishing**：逐个确认目标同名项不存在，再改名发布。发现同名项即失败，不覆盖。
 - **switching**：
   - 重新读取任务：`downloadDir` 必须仍是源目录，文件清单（名称和大小）必须一致；否则进入 `needs_review`，不切换。
@@ -157,15 +164,17 @@ queued → preflight → copying → publishing → switching → [verifying] �
   - `preflight`、`copying`：删除暂存，从头复制。
   - `publishing`：全部已发布则继续切换，否则进入 `needs_review`。
   - `switching`、`verifying`、`starting`、`cleaning`：先读取 Transmission 实际状态，再按幂等方式继续。
-- **保留期**：终态作业保留 30 天或最近 500 条，超出的清理。
+- **保留期**：终态作业保留 30 天或最近 200 条，超出的清理；未确认的异常作业（D15）不自动清理，直到用户确认。没有剩余作业的批次记录一并清理。
 
 ### D8 读回与缓存
 
-`fsync` 之后，对目标文件调用 `posix_fadvise(POSIX_FADV_DONTNEED)`（Linux amd64 原始系统调用 221）再读回，尽量从磁盘读取。ntfs-3g 是 FUSE 文件系统，该调用不一定完全生效，因此设计上不宣称“已从盘面重读”，作业只记录 `readback: "sha256"`。用户需要更强保证时，可勾选“切换后完整校验”。
+**增量刷盘**：复制过程中每 32 MiB 执行一次 `fdatasync`，再对这一段调用 `posix_fadvise(POSIX_FADV_DONTNEED)`。NAS 验收发现：内存 32 GB 时内核允许约 1.6 GB 脏页滞留，1 GiB 数据全部堆在缓存里，到最后 `fsync` 才一次性写入单线程的 ntfs-3g（FUSE），约 7 s 内占满它的请求队列；Transmission 读取同一块 USB 盘上其他做种任务的数据被排在后面，会话线程随之阻塞。分段刷盘后，ntfs-3g 每次只被占用零点几秒。限速 30 MiB/s 时实测最长 41 ms，可作为对照。
+
+**读回**：末尾 `fsync` 之后，对目标文件调用 `posix_fadvise(POSIX_FADV_DONTNEED)`（Linux amd64 原始系统调用 221）再读回，尽量从磁盘读取。ntfs-3g 是 FUSE 文件系统，该调用不一定完全生效，因此设计上不宣称“已从盘面重读”，作业只记录 `readback: "sha256"`。用户需要更强保证时，可勾选“切换后完整校验”。
 
 ### D9 套件（packaging/spk）
 
-- 包名 `twui-helper`，显示名“Transmission Web UI Helper”，版本 `1.0.0-0001`，`os_min_ver="7.0-40000"`，`arch="x86_64"`（PoC 用的是 noarch，正式版按实际二进制标注，安装前需实测 DSM 能否接受）。
+- 包名 `twui-helper`，显示名“Transmission Web UI Helper”，版本 `1.0.0-0002`（`0001` 为 NAS 验收构建），`os_min_ver="7.0-40000"`，`arch="x86_64"`（PoC 用的是 noarch；2026-12-17 已在 DS923+ / DSM 7.4.1 实测接受 x86_64）。
 - `conf/privilege` 设置 `run-as: package`。启停脚本管理 pid 和日志，日志超过 10 MB 时轮换。
 - 安装向导：RPC 地址（默认 `http://127.0.0.1:9093/transmission/rpc`）、用户名、密码、授权根目录（多行文本或逗号分隔，至少一项，必须是绝对路径）。
 - 升级向导：所有字段留空表示保持不变。`postinst` 只在配置不存在时生成，升级不覆盖。
@@ -228,10 +237,11 @@ queued → preflight → copying → publishing → switching → [verifying] �
 
 **迁移面板**
 
-- 入口：工具栏按钮和状态栏徽标，例如“迁移 2/5”。面板可收起。
+- 入口按需显示（D15）：状态栏徽标只在有活动作业、有待处理作业，或服务离线但仍有已知活动作业时显示，例如“迁移 2/5”“迁移 · 1 项需处理”；批次结束后显示“迁移完成”约 5 s 再隐藏。工具栏按钮在服务 `ready` 或 `offline` 时显示，`disabled` 时只要还有活动或待处理作业也显示。面板可收起。
+- 面板分三块：进行中（活动作业按批次显示，置顶）、需要处理（未确认的异常作业，显示原因、任务当前目录和残留路径，带“知道了”按钮）、最近完成（24 小时内结束的批次，每个批次折叠成一行，可展开查看作业）。更早的批次在“历史记录”中分页查看，每页 20 个批次。另有“清除已完成”按钮（需确认）。
 - 每个作业显示：名称、阶段、已复制/总字节、速度、预计剩余时间、错误和事件摘要。批次显示总进度。
-- 操作：取消（只在允许的阶段可用）。
-- 轮询：有活动作业或面板打开时每 2 s；否则不轮询。页面隐藏时降为 15 s。
+- 操作：取消（只在允许的阶段可用）、确认异常作业、清除已完成。
+- 轮询：有活动作业时每 2 s 拉取活动作业，页面隐藏时降为 15 s；待处理与最近完成在打开面板、活动作业进入终态和服务探测（60 s）时各拉取一次；没有活动作业时不轮询。
 - 服务离线时显示“后台服务离线，作业会在服务恢复后继续，不会重复提交”，同时保留最后的快照。
 
 **任务锁**
@@ -260,8 +270,17 @@ queued → preflight → copying → publishing → switching → [verifying] �
 ### D14 验证与交付流程
 
 - 实施：agy 按 tasks 分阶段实现。Claude 逐阶段审查 diff，独立复跑测试，并做设计符合性检查。
-- 回归：`npm run regress -- --version 2.2.0 --release`。报告新增 Go 测试、helper e2e、安装器 v1→v2 升级与回滚的结果。
+- 回归：`npm run regress -- --version 2.2.1 --release`（2.2.0 的回归证据保留为历史记录）。报告新增 Go 测试、helper e2e、安装器 v1→v2 升级与回滚的结果。
 - 实机：用户安装 SPK 和新版安装器，按 `docs/helper.md` 的验收清单，用测试种子完成后台迁移；`accept:nas` 增加只读的 helper 探测（不提交作业）。
+
+### D15 迁移记录归档与入口按需显示（2.2.1）
+
+NAS 验收反馈：面板把所有最近作业一次性展开，列表接口也不分页，批量迁移几次后记录会越来越多；工具栏和状态栏入口在空闲时也一直显示。
+
+- **记录分类**：活动作业；需要处理的作业（`failed`、`needs_review`、`done_with_warnings` 且 `acknowledged_at` 为空）；普通终态作业（`done`、`cancelled`，以及已确认的异常作业）。
+- **服务端**：作业增加 `acknowledged_at`；新增 `state=attention` 查询、批次分页、确认与清除接口（D6）；`/status` 返回 `attention_jobs`。批次摘要由作业记录汇总得到，不另存一份。保留期为 30 天 / 200 条（D7），未确认的异常作业不自动清理。
+- **前端**：面板分区、历史分页、确认与清除见 D11；入口按需显示见 D11“迁移面板”。服务 `disabled` 时，已受理的作业仍会执行到终态，所以只要还有活动或待处理作业，入口仍然显示。
+- **兼容**：helper 与 API v1 都没有公开发布过，`GET /relocations?state=recent` 直接由批次分页接口取代，不保留旧形态。
 
 ## Risks / Trade-offs
 
@@ -279,7 +298,7 @@ queued → preflight → copying → publishing → switching → [verifying] �
 
 ## Migration Plan
 
-1. 先发布安装器（模板 v2）和 Web UI 2.2.0。没有安装 SPK 时，前端显示“未安装”，行为与 2.1.9 一致，只多了原生保护。
+1. 先发布安装器（模板 v2）和 Web UI 2.2.1。没有安装 SPK 时，前端显示“未安装”，行为与 2.1.9 一致，只多了原生保护。
 2. 用户安装 SPK，授权共享文件夹，然后在设置页确认服务状态为 `ready`。
 3. 回退：
    - 卸载 SPK：前端回到原生流程。
@@ -288,21 +307,25 @@ queued → preflight → copying → publishing → switching → [verifying] �
 
 ## 验收矩阵
 
-| 编号 | 内容                                                             | 证据                                              |
-| ---- | ---------------------------------------------------------------- | ------------------------------------------------- |
-| V01  | 根目录解析、越界与符号链接逃逸                                   | Go 单元测试                                       |
-| V02  | 预检路由的全部分支与原因代码                                     | Go 单元测试（fake RPC + 临时目录，同 FS 与跨 FS） |
-| V03  | 状态机正常路径；verify 失败回滚；切换前任务变化 → `needs_review` | Go 单元测试                                       |
-| V04  | 各阶段重启对账；取消语义                                         | Go 单元测试                                       |
-| V05  | 认证、415、请求体上限、幂等 `request_id`、批次上限               | Go 单元测试                                       |
-| V06  | 限速、历史清理、根目录不可用时仍能启动                           | Go 单元测试                                       |
-| V07  | 真实 daemon 跨 FS 迁移：RPC 最大延迟 < 2 s；原生对照组出现阻塞   | lab 脚本                                          |
-| V08  | 模板 v1→v2 升级、首次安装 v2、篡改后拒绝、失败回滚、`--restore`  | 安装器测试与 NAS 模拟                             |
-| V09  | 前端六种服务状态与设置分区                                       | 单元测试与 e2e                                    |
-| V10  | 更改目录的预检分组、确认、提交与面板                             | e2e（helper profile）                             |
-| V11  | 取消、服务离线恢复、任务锁                                       | e2e                                               |
-| V12  | 原生最小保护：首项未知即停                                       | 单元测试与 e2e（mock RPC 延迟）                   |
-| V13  | 中英文、窄屏、明暗主题、键盘                                     | e2e 截图                                          |
-| V14  | SPK 构建、安装与升级脚本、配置权限                               | 脚本测试（模拟 DSM 环境变量）                     |
-| V15  | 统一回归报告包含以上结果                                         | `regress --release`                               |
-| V16  | NAS 实机：安装、授权、后台迁移、只读验收                         | 用户执行，记录于证据目录                          |
+| 编号 | 内容                                                                                                                       | 证据                                              |
+| ---- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| V01  | 根目录解析、越界与符号链接逃逸                                                                                             | Go 单元测试                                       |
+| V02  | 预检路由的全部分支与原因代码                                                                                               | Go 单元测试（fake RPC + 临时目录，同 FS 与跨 FS） |
+| V03  | 状态机正常路径；verify 失败回滚；切换前任务变化 → `needs_review`                                                           | Go 单元测试                                       |
+| V04  | 各阶段重启对账；取消语义                                                                                                   | Go 单元测试                                       |
+| V05  | 认证、415、请求体上限、幂等 `request_id`、批次上限                                                                         | Go 单元测试                                       |
+| V06  | 限速、历史清理、根目录不可用时仍能启动                                                                                     | Go 单元测试                                       |
+| V07  | 真实 daemon 跨 FS 迁移：RPC 最大延迟 < 2 s；原生对照组出现阻塞                                                             | lab 脚本                                          |
+| V08  | 模板 v1→v2 升级、首次安装 v2、篡改后拒绝、失败回滚、`--restore`                                                            | 安装器测试与 NAS 模拟                             |
+| V17  | 增量刷盘调用次数与错误路径；目标文件不执行 chmod                                                                           | Go 单元测试                                       |
+| V18  | 确认、清除、批次分页、`attention` 查询、未确认异常作业不被自动清理                                                         | Go 单元测试                                       |
+| V19  | 面板分区、历史分页、确认与清除、入口按需显示（含 `disabled` 时仍有作业）                                                   | 单元测试与 mock e2e                               |
+| V20  | NAS：往 USB 盘不限速迁移时 Transmission 最大响应 < 2 s；迁移后文件继承 ACL；SPK 0001→0002 升级保留配置；安装器 2.2.0→2.2.1 | 用户实机 + 探测脚本                               |
+| V09  | 前端六种服务状态与设置分区                                                                                                 | 单元测试与 e2e                                    |
+| V10  | 更改目录的预检分组、确认、提交与面板                                                                                       | e2e（helper profile）                             |
+| V11  | 取消、服务离线恢复、任务锁                                                                                                 | e2e                                               |
+| V12  | 原生最小保护：首项未知即停                                                                                                 | 单元测试与 e2e（mock RPC 延迟）                   |
+| V13  | 中英文、窄屏、明暗主题、键盘                                                                                               | e2e 截图                                          |
+| V14  | SPK 构建、安装与升级脚本、配置权限                                                                                         | 脚本测试（模拟 DSM 环境变量）                     |
+| V15  | 统一回归报告包含以上结果                                                                                                   | `regress --release`                               |
+| V16  | NAS 实机：安装、授权、后台迁移、只读验收                                                                                   | 用户执行，记录于证据目录                          |

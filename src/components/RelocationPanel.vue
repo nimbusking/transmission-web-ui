@@ -7,6 +7,7 @@ import { useAppStore } from '../stores/app';
 import { errorMessage, formatBytes, formatDuration } from '../domain/torrents';
 import {
   effectiveCopiedBytes,
+  formatRelocationWarning,
   isCancellablePhase,
   isTerminalPhase,
   normalizeRelocationHash,
@@ -87,6 +88,14 @@ async function cancelJob(job: RelocationJobSummary) {
 function formatEventTime(iso: string): string {
   const time = Date.parse(iso);
   return Number.isFinite(time) ? new Date(time).toLocaleTimeString() : iso;
+}
+
+function formatWarningMessage(msg: string) {
+  return formatRelocationWarning(msg, (key) => t(key));
+}
+
+function lastEventMessage(jobId: string) {
+  return formatWarningMessage(app.relocationJobDetails.get(jobId)?.events?.at(-1)?.msg ?? '');
 }
 </script>
 
@@ -263,7 +272,13 @@ function formatEventTime(iso: string): string {
             :bordered="false"
             data-testid="relocation-job-warnings"
           >
-            <div v-for="(warn, idx) in job.warnings" :key="idx">{{ warn }}</div>
+            <div
+              v-for="(warn, idx) in job.warnings"
+              :key="idx"
+              :title="formatWarningMessage(warn).title"
+            >
+              {{ formatWarningMessage(warn).text }}
+            </div>
           </NAlert>
 
           <div
@@ -292,15 +307,18 @@ function formatEventTime(iso: string): string {
                 :key="idx"
               >
                 <span class="mono muted">{{ formatEventTime(ev.at) }}</span>
-                <span>{{ ev.msg }}</span>
+                <span :title="formatWarningMessage(ev.msg).title">{{
+                  formatWarningMessage(ev.msg).text
+                }}</span>
               </li>
             </ul>
             <div
               v-else-if="!expanded[job.id] && app.relocationJobDetails.get(job.id)?.events?.length"
               class="relocation-last-event muted"
+              :title="lastEventMessage(job.id).title"
             >
               {{ t('relocationRecentEvents') }}:
-              {{ app.relocationJobDetails.get(job.id)!.events.at(-1)?.msg }}
+              {{ lastEventMessage(job.id).text }}
             </div>
           </div>
         </article>

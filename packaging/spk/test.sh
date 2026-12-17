@@ -7,7 +7,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 PKG="twui-helper"
-VERSION="1.0.0-0001"
+VERSION="1.0.0-0002"
 ARCH="x86_64"
 SPK="$HERE/dist/$PKG-$VERSION-$ARCH.spk"
 SHA_FILE="$SPK.sha256"

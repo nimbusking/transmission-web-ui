@@ -562,6 +562,8 @@ export const en = {
   relocationRecentEvents: 'Recent events',
   relocationShowEvents: 'Details & events',
   relocationHideEvents: 'Hide details',
+  relocationWarningMtimeNotPreserved:
+    'Target drive does not support preserving file modification times (common on NTFS/USB); data integrity is unaffected',
   relocationSpeedEta: '{speed} · ETA {eta}',
   relocationSubmitted: 'Submitted {count} background relocation job(s).',
   relocatingTag: 'Relocating',
@@ -1101,6 +1103,8 @@ export const zh: Record<keyof typeof en, string> = {
   relocationRecentEvents: '最近事件',
   relocationShowEvents: '详情与事件',
   relocationHideEvents: '收起详情',
+  relocationWarningMtimeNotPreserved:
+    '目标盘不支持保留文件修改时间（常见于 NTFS/USB），不影响数据完整性',
   relocationSpeedEta: '{speed} · 预计剩余 {eta}',
   relocationSubmitted: '已提交 {count} 项后台迁移作业。',
   relocatingTag: '迁移中',

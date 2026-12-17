@@ -8,11 +8,13 @@ import {
 } from '../../src/services/helper';
 import { deriveHelperBaseUrl } from '../../src/services/config';
 import {
+  formatRelocationWarning,
   groupPreflightItems,
   isActivePhase,
   isCancellablePhase,
   summarizeRelocationBatches,
 } from '../../src/domain/relocation';
+import { en, zh } from '../../src/i18n/messages';
 
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -393,5 +395,28 @@ describe('relocation domain grouping and batch summaries', () => {
       copiedBytes: 1500,
       percent: 50,
     });
+  });
+
+  it('localizes only the known mtime target warning prefix and preserves raw text in title', () => {
+    const rawMtime =
+      'warning: cannot preserve mtime on target (chtimes /volumeUSB1/usbshare1-2/a.mkv: operation not permitted); continuing';
+    expect(formatRelocationWarning(rawMtime, (key) => zh[key])).toEqual({
+      text: '目标盘不支持保留文件修改时间（常见于 NTFS/USB），不影响数据完整性',
+      title: rawMtime,
+    });
+    expect(formatRelocationWarning(rawMtime, (key) => en[key])).toEqual({
+      text: en.relocationWarningMtimeNotPreserved,
+      title: rawMtime,
+    });
+
+    for (const other of [
+      'warning: source root unavailable during cleanup; source files left behind',
+      'warning: failed to remove source file /volume1/a.mkv: permission denied',
+      'could not remove leftover file',
+      'copying -> publishing',
+      'warning: cannot preserve mtime on target without parens',
+    ]) {
+      expect(formatRelocationWarning(other, (key) => zh[key])).toEqual({ text: other });
+    }
   });
 });

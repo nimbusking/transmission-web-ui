@@ -76,6 +76,17 @@
 - [ ] 9.2 按 `docs/helper.md` 用测试种子完成一次后台迁移（含删除源文件），确认迁移期间 Web UI 可用；运行 `npm run accept:nas`（只读）。
 - [ ] 9.3 记录证据到 `docs/validation-evidence/2.2.0/`。
 
+## 10. 2.2.1：NAS 验收反馈（2026-12-17）
+
+- [x] 10.1 增量刷盘：每 32 MiB `fdatasync` 并丢弃该段缓存，刷盘耗时计入限速；单元测试覆盖调用次数与错误路径。（V17）
+- [x] 10.2 目标文件不执行 `chmod`，按目标目录继承权限（群晖 ACL）；单元测试证明没有 chmod。（V17）
+- [x] 10.3 迁移面板把 mtime 警告显示为本地化说明，原文保留为提示。
+- [ ] 10.4 服务端：`acknowledged_at`、`state=attention`、`/relocations/{id}/ack`、`/relocations/clear`、`/relocations/batches` 分页、`/status.attention_jobs`；保留期 30 天 / 200 条，未确认异常作业不自动清理。（V18）
+- [ ] 10.5 前端：面板分区（进行中 / 需要处理 / 最近完成）、历史分页、确认与清除、入口按需显示、无活动作业时不轮询。（V19）
+- [ ] 10.6 SPK 版本 `1.0.0-0002`；Web UI 版本 2.2.1；文档与发行说明（Claude）。
+- [ ] 10.7 Claude 审查并复跑测试；`npm run regress -- --version 2.2.1 --release`。
+- [ ] 10.8 用户 NAS 验收：安装器 2.2.0→2.2.1、SPK 0001→0002 保留配置；往 USB 盘不限速迁移时 Transmission 最大响应 < 2 s；迁移后文件继承 ACL；NAS 重启后套件自启；只读 `accept:nas`。（V20）
+
 ## 归档约束
 
 本变更的 `release-installation` 为 ADDED 增量，依赖基础规格。须待 `rebuild-transmission-web-ui` 与 `integrate-release-installer` 归档后才能归档。

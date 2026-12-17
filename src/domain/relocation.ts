@@ -134,6 +134,25 @@ export interface RelocationBatchGroup {
   percent: number;
 }
 
+const RELOCATION_WARNING_MTIME_PREFIX = 'warning: cannot preserve mtime on target (';
+
+export type RelocationWarningKey = 'relocationWarningMtimeNotPreserved';
+
+export interface FormattedRelocationWarning {
+  text: string;
+  title?: string;
+}
+
+export function formatRelocationWarning(
+  message: string,
+  translate: (key: RelocationWarningKey) => string,
+): FormattedRelocationWarning {
+  if (message.startsWith(RELOCATION_WARNING_MTIME_PREFIX)) {
+    return { text: translate('relocationWarningMtimeNotPreserved'), title: message };
+  }
+  return { text: message };
+}
+
 export function effectiveCopiedBytes(job: RelocationJobSummary): number {
   const total = Math.max(0, job.total_bytes || 0);
   if (isPostCopyPhase(job.phase)) return total;

@@ -11,15 +11,43 @@ import (
 )
 
 const (
-	copyBufferSize = 4 << 20 // 4 MiB
+	copyBufferSize = 4 << 20  // 4 MiB
+	flushEvery     = 32 << 20 // 32 MiB
 	readbackMethod = "sha256"
 )
 
-// Injectable hooks for deterministic unit tests (mtime failure, fadvise call count).
+// Injectable hooks for deterministic unit tests (mtime failure, fadvise call count,
+// incremental flush behavior and error injection).
 var (
-	chtimesFunc       = os.Chtimes
-	dropPageCacheFunc = dropPageCache
+	chtimesFunc            = os.Chtimes
+	dropPageCacheFunc      = dropPageCache
+	dropPageCacheRangeFunc = dropPageCacheRange
+	flushDataFunc          = flushFileData
+	syncFileFunc           = func(f *os.File) error { return f.Sync() }
+	copyFlushEvery         = int64(flushEvery)
 )
+
+// Copier copies a file while hashing, incrementally flushing dirty data every
+// flushEvery bytes, and advising the kernel to drop flushed ranges from cache.
+type Copier struct {
+	flushEvery         int64
+	flushData          func(*os.File) error
+	syncFile           func(*os.File) error
+	dropPageCache      func(*os.File)
+	dropPageCacheRange func(*os.File, int64, int64)
+	chtimes            func(string, time.Time, time.Time) error
+}
+
+func defaultCopier() Copier {
+	return Copier{
+		flushEvery:         copyFlushEvery,
+		flushData:          flushDataFunc,
+		syncFile:           syncFileFunc,
+		dropPageCache:      dropPageCacheFunc,
+		dropPageCacheRange: dropPageCacheRangeFunc,
+		chtimes:            chtimesFunc,
+	}
+}
 
 // rateLimiter paces copy throughput according to a live limit (MiB/s).
 // Changing the limit takes effect immediately on the next chunk.
@@ -53,7 +81,7 @@ func (rl *rateLimiter) chunkSize(bufLen int) int {
 	return sz
 }
 
-func (rl *rateLimiter) wait(ctx context.Context, n int) error {
+func (rl *rateLimiter) wait(ctx context.Context, n int, since time.Time) error {
 	if rl == nil || rl.getLimit == nil || n <= 0 {
 		return nil
 	}
@@ -64,15 +92,22 @@ func (rl *rateLimiter) wait(ctx context.Context, n int) error {
 	}
 	dur := time.Duration(float64(n) / float64(int64(mbps)<<20) * float64(time.Second))
 	now := time.Now()
-	if rl.nextAllowed.IsZero() || now.After(rl.nextAllowed) {
-		rl.nextAllowed = now.Add(dur)
-	} else {
-		rl.nextAllowed = rl.nextAllowed.Add(dur)
+	if since.IsZero() {
+		since = now
 	}
-	sleep := time.Until(rl.nextAllowed)
-	if sleep <= 0 {
+	base := rl.nextAllowed
+	if base.IsZero() || base.Before(since) {
+		base = since
+	}
+	target := base.Add(dur)
+	if !target.After(now) {
+		// I/O and any incremental flush already consumed this chunk's pacing budget;
+		// do not sleep again, and clamp nextAllowed to now to avoid a subsequent burst.
+		rl.nextAllowed = now
 		return nil
 	}
+	rl.nextAllowed = target
+	sleep := target.Sub(now)
 	timer := time.NewTimer(sleep)
 	defer timer.Stop()
 	select {
@@ -84,9 +119,41 @@ func (rl *rateLimiter) wait(ctx context.Context, n int) error {
 }
 
 // copyAndHash copies src to a new file dst (using O_EXCL), computes its SHA-256,
-// fsyncs, attempts to drop page cache via posix_fadvise(DONTNEED), and best-effort
-// preserves mode and mtime. The second return value is a non-fatal mtime error.
+// incrementally flushes data every flushEvery bytes, runs a final full Sync,
+// attempts to drop page cache via posix_fadvise(DONTNEED), and best-effort
+// preserves mtime. It intentionally avoids chmod on dst so target files inherit
+// directory ACLs (e.g. Synology ACL) or default creation permissions.
+// The second return value is a non-fatal mtime error.
 func copyAndHash(ctx context.Context, src, dst string, buf []byte, rl *rateLimiter, progress func(int)) (string, error, error) {
+	return defaultCopier().copyAndHash(ctx, src, dst, buf, rl, progress)
+}
+
+func (c Copier) copyAndHash(ctx context.Context, src, dst string, buf []byte, rl *rateLimiter, progress func(int)) (string, error, error) {
+	threshold := c.flushEvery
+	if threshold == 0 {
+		threshold = flushEvery
+	}
+	flushData := c.flushData
+	if flushData == nil {
+		flushData = flushDataFunc
+	}
+	syncFile := c.syncFile
+	if syncFile == nil {
+		syncFile = syncFileFunc
+	}
+	dropCache := c.dropPageCache
+	if dropCache == nil {
+		dropCache = dropPageCacheFunc
+	}
+	dropRange := c.dropPageCacheRange
+	if dropRange == nil {
+		dropRange = dropPageCacheRangeFunc
+	}
+	chtimes := c.chtimes
+	if chtimes == nil {
+		chtimes = chtimesFunc
+	}
+
 	in, err := os.Open(src)
 	if err != nil {
 		return "", nil, err
@@ -99,17 +166,19 @@ func copyAndHash(ctx context.Context, src, dst string, buf []byte, rl *rateLimit
 	if err := os.MkdirAll(filepath.Dir(dst), 0o775); err != nil {
 		return "", nil, err
 	}
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
 	if err != nil {
 		return "", nil, err
 	}
 	h := sha256.New()
+	var written, flushedOffset, pending int64
 	var copyErr error
 	for {
 		if err := ctx.Err(); err != nil {
 			copyErr = err
 			break
 		}
+		chunkStart := time.Now()
 		chunk := buf[:rl.chunkSize(len(buf))]
 		n, rerr := in.Read(chunk)
 		if n > 0 {
@@ -118,8 +187,25 @@ func copyAndHash(ctx context.Context, src, dst string, buf []byte, rl *rateLimit
 				break
 			}
 			h.Write(chunk[:n])
-			progress(n)
-			if werr := rl.wait(ctx, n); werr != nil {
+			if progress != nil {
+				progress(n)
+			}
+			written += int64(n)
+			pending += int64(n)
+			if threshold > 0 && pending >= threshold {
+				if err := ctx.Err(); err != nil {
+					copyErr = err
+					break
+				}
+				if ferr := flushData(out); ferr != nil {
+					copyErr = ferr
+					break
+				}
+				dropRange(out, flushedOffset, pending)
+				flushedOffset = written
+				pending = 0
+			}
+			if werr := rl.wait(ctx, n, chunkStart); werr != nil {
 				copyErr = werr
 				break
 			}
@@ -133,10 +219,10 @@ func copyAndHash(ctx context.Context, src, dst string, buf []byte, rl *rateLimit
 		}
 	}
 	if copyErr == nil {
-		copyErr = out.Sync()
+		copyErr = syncFile(out)
 	}
 	if copyErr == nil {
-		dropPageCacheFunc(out)
+		dropCache(out)
 	}
 	if cerr := out.Close(); copyErr == nil {
 		copyErr = cerr
@@ -144,8 +230,7 @@ func copyAndHash(ctx context.Context, src, dst string, buf []byte, rl *rateLimit
 	if copyErr != nil {
 		return "", nil, copyErr
 	}
-	_ = os.Chmod(dst, st.Mode().Perm())
-	mtimeErr := chtimesFunc(dst, st.ModTime(), st.ModTime())
+	mtimeErr := chtimes(dst, st.ModTime(), st.ModTime())
 	return hex.EncodeToString(h.Sum(nil)), mtimeErr, nil
 }
 

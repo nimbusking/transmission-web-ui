@@ -4,4 +4,8 @@ package main
 
 import "os"
 
-func dropPageCache(*os.File) {}
+func dropPageCacheRange(*os.File, int64, int64) {}
+
+func dropPageCache(f *os.File) {
+	dropPageCacheRange(f, 0, 0)
+}
