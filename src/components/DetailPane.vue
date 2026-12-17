@@ -26,6 +26,7 @@ import {
   NDataTable,
   NModal,
   NAlert,
+  NTag,
   useMessage,
   type DataTableColumns,
 } from 'naive-ui';
@@ -136,6 +137,9 @@ const filePriorityOptions = computed(() =>
 const fileActionDisabled = computed(
   () => !checkedFiles.value.length || busy.value || !app.ready || app.stale || app.detailLoading,
 );
+const currentRelocating = computed(
+  () => app.isRelocationLocked?.(app.current?.hashString) ?? false,
+);
 async function refreshFiles() {
   await attempt(async () => {
     await app.loadDetail('files');
@@ -204,7 +208,10 @@ const fileColumns = computed<DataTableColumns<any>>(() => [
         {
           size: 'tiny',
           quaternary: true,
+          disabled: currentRelocating.value || busy.value || !app.ready,
+          title: currentRelocating.value ? t('relocationLockedHint') : t('rename'),
           onClick: () => {
+            if (currentRelocating.value) return;
             renamePath.value = row.name;
             renameValue.value = row.name.split('/').at(-1);
             renameTarget.value = app.detailTarget();
@@ -403,11 +410,19 @@ async function copyMagnet() {
 <template>
   <div class="detail-pane">
     <header class="detail-header">
-      <strong :title="app.current?.name">{{ app.current?.name }}</strong><NButton
-        quaternary
-        size="small"
-        :aria-label="t('collapseDetails')"
-        @click="app.select(null)"
+      <div class="detail-header-title">
+        <strong :title="app.current?.name">{{ app.current?.name }}</strong>
+        <NTag
+          v-if="currentRelocating"
+          size="small"
+          type="info"
+          :bordered="false"
+          data-testid="detail-relocating-tag"
+          :title="t('relocationLockedHint')"
+          >{{ t('relocatingTag') }}</NTag
+        >
+      </div>
+      <NButton quaternary size="small" :aria-label="t('collapseDetails')" @click="app.select(null)"
         ><template #icon><ChevronDown :size="14" /></template>{{ t('collapseDetails') }}</NButton
       >
     </header>

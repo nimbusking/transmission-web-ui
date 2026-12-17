@@ -6,13 +6,15 @@
 
 | 环境 | 适配内容 | 证据要求 |
 | --- | --- | --- |
-| DSM 套件版：目标 SynoCommunity 4.1.4-32 / 4.1.5-33 | 独立资源目录、实际服务账户读取权限、Web 根目录配置、套件重启与升级后的配置保留 | 安装器本机测试 + 目标 DSM 实机验证 |
-| DSM Container Manager / Docker | 持久化父目录挂载、相对软链、容器服务用户权限、重启/重建与回滚 | 本机真实 daemon 容器 + DSM 操作验证 |
-| CPU 架构 | 发布的 HTML/JS/CSS 不含本机二进制 | 静态包检查；Transmission 本身必须支持 NAS 架构 |
+| DSM 套件版：目标 SynoCommunity 4.1.4-32 / 4.1.5-33 | 独立资源目录、实际服务账户读取权限、Web 根目录配置、登录入口模板 v2（含 `/transmission/helper/` 同源路由）、套件重启与升级后的配置保留 | 安装器本机测试 + 目标 DSM 实机验证 |
+| DSM Container Manager / Docker | 持久化父目录挂载、相对软链、容器服务用户权限、重启/重建与回滚（不支持旁路服务） | 本机真实 daemon 容器 + DSM 操作验证 |
+| CPU 架构 | 发布的 HTML/JS/CSS 不含本机二进制；可选旁路服务 `twui-helper` SPK 仅发布 x86_64 | 静态包检查；SPK 需 DSM 7.0+ x86_64 |
 
 ## 当前部署与阅读入口
 
 本机群晖已完成部署。已有安装记录对应 **DS923+、DSM 7.4.1、SynoCommunity Transmission 4.1.4-32**。安装与日常操作请先阅读 [README 安装手册](../README.md#installation)和[使用手册](../README.md#usage)；单文件安装器包含备份、接入、登录入口管理与恢复，见[一体化安装器](integrated-installer.md)。
+
+**登录入口模板 v2 与可选旁路服务（2.2.1 起）：** 一体化安装器管理的登录入口模板升级为 v2，新增同源 `/transmission/helper/` 路由转发至本机 `127.0.0.1:9095`。已有旧版 v1 登录入口重新运行 2.2.1 安装器即可在同一事务中自动升级为 v2，验证失败自动回滚回 v1。旁路服务 `twui-helper` 的同源路由**仅在登录入口部署模式中可用**；仅通过 XDG 接入（无登录入口 nginx）或 Docker 容器部署均不支持旁路服务。SPK 安装、共享文件夹授权与实机验收清单见[群晖旁路服务与后台迁移](helper.md)。
 
 下面保留套件与容器的底层接入说明，供手动部署和维护参考。较旧 DSM 可使用 Docker 套件入口，较新 DSM 使用 Container Manager；按实际安装的管理工具添加卷与环境变量即可。
 

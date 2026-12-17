@@ -1,8 +1,10 @@
 import { test, expect } from '@playwright/test';
+import { hasPreviewReplayHtml } from './session-helper';
 test('another tab changing settings invalidates the enhanced recording', async ({
   page,
   context,
 }) => {
+  test.skip(!hasPreviewReplayHtml(), 'Requires replay build (npm run test:diagnostics:replay)');
   await context.route('**/rpc', (route) => {
     const body = route.request().postDataJSON();
     return route.fulfill({

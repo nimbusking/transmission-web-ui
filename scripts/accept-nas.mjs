@@ -201,6 +201,102 @@ function sanitizeOutput(raw, sensitiveLiterals) {
   return text;
 }
 
+const HELPER_PROBE_TIMEOUT_MS = 5_000;
+
+export async function probeHelperHealth(
+  targetUrl,
+  { timeoutMs = HELPER_PROBE_TIMEOUT_MS, fetchImpl = fetch } = {},
+) {
+  const parsed = new URL(targetUrl);
+  const healthUrl = `${parsed.origin}/transmission/helper/v1/health`;
+  let res;
+  try {
+    res = await fetchImpl(healthUrl, {
+      method: 'GET',
+      redirect: 'manual',
+      signal: globalThis.AbortSignal?.timeout?.(timeoutMs),
+    });
+  } catch (error) {
+    const code =
+      error && typeof error === 'object' && 'cause' in error && error.cause?.code
+        ? String(error.cause.code)
+        : error instanceof Error
+          ? error.name
+          : 'Error';
+    return {
+      status: 'warn',
+      httpStatus: null,
+      service: null,
+      version: null,
+      api: null,
+      message: `旁路服务探测异常（网络错误：${code}）`,
+    };
+  }
+
+  const httpStatus = res.status;
+  if (httpStatus === 200) {
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+    const service = typeof data?.service === 'string' ? data.service : null;
+    const version = typeof data?.version === 'string' ? data.version : null;
+    const api = typeof data?.api === 'number' ? data.api : null;
+    if (service === 'twui-helper' && api === 1) {
+      const versionLabel = version || '未知';
+      return {
+        status: 'pass',
+        httpStatus,
+        service,
+        version,
+        api,
+        message: `旁路服务已安装，版本 ${versionLabel}，API 兼容`,
+      };
+    }
+    return {
+      status: 'warn',
+      httpStatus,
+      service,
+      version,
+      api,
+      message: '旁路服务版本不兼容',
+    };
+  }
+
+  if (httpStatus === 502 || httpStatus === 503) {
+    return {
+      status: 'info',
+      httpStatus,
+      service: null,
+      version: null,
+      api: null,
+      message: '旁路服务未安装或未运行',
+    };
+  }
+
+  if (httpStatus === 404) {
+    return {
+      status: 'info',
+      httpStatus,
+      service: null,
+      version: null,
+      api: null,
+      message: '登录入口为 v1 模板，未包含旁路服务路由',
+    };
+  }
+
+  return {
+    status: 'warn',
+    httpStatus,
+    service: null,
+    version: null,
+    api: null,
+    message: `旁路服务探测异常（HTTP ${httpStatus}）`,
+  };
+}
+
 function buildManualRemovalHint(name, hash) {
   return `请立即在 Transmission 界面或命令行中删除临时测试任务并勾选删除本地数据：任务名 ${name}，哈希 ${hash}`;
 }
@@ -425,6 +521,10 @@ function printSummary(report, reportRelPath) {
     if (report.cleanup.manualRemoval) {
       console.error(`手工删除方法：${report.cleanup.manualRemoval}`);
     }
+  }
+  if (report.helper) {
+    const tag = String(report.helper.status || 'info').toUpperCase();
+    console.log(`旁路服务探测：[${tag}] ${report.helper.message}`);
   }
   console.log(`结果文件：${reportRelPath}`);
 }
@@ -669,6 +769,14 @@ async function main() {
     }
   }
 
+  // Read-only helper probe after existing acceptance checks; never fails acceptance.
+  const helperProbe = await probeHelperHealth(target.normalized);
+  report.helper = {
+    ...helperProbe,
+    message: sanitizeOutput(helperProbe.message, sensitiveLiterals),
+  };
+  writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+
   printSummary(report, reportRelPath);
 
   // Automatically update regression report if results.json exists for this version.
@@ -711,7 +819,12 @@ async function main() {
   process.exit(report.ok === true && runResult.status === 0 ? 0 : 1);
 }
 
-main().catch((error) => {
-  console.error(`执行失败：${error instanceof Error ? error.message : String(error)}`);
-  process.exit(1);
-});
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  main().catch((error) => {
+    console.error(`执行失败：${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  });
+}

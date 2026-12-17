@@ -1,0 +1,14 @@
+FROM golang:1.22.12-bookworm@sha256:3d699e4d15d0f8f13c9195c0632a16702b8cbdece2955af1c23b37ae5d55a253 AS builder
+WORKDIR /src/helper
+COPY . ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/twui-helper .
+
+FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+RUN groupadd -g 1500 twui-helper \
+    && useradd -u 1500 -g 1500 -M -s /usr/sbin/nologin twui-helper \
+    && mkdir -p /etc/twui-helper /var/lib/twui-helper /srv/twui-a /srv/twui-b \
+    && chown -R 1500:1500 /etc/twui-helper /var/lib/twui-helper /srv/twui-a /srv/twui-b
+COPY --from=builder /out/twui-helper /usr/local/bin/twui-helper
+USER 1500:1500
+ENTRYPOINT ["/usr/local/bin/twui-helper"]
+CMD ["-config", "/etc/twui-helper/config.json"]

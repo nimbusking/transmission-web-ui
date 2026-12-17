@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './session-helper';
 test('column order, visibility, pointer width and continuous mode persist by field key', async ({
   page,
 }) => {

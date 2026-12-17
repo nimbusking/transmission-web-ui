@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, isPortOpen, test } from './session-helper';
 import { fixture } from '../fixtures/torrent.mjs';
 for (const [port, version] of [
   [19093, '4.0.6'],
@@ -8,6 +8,7 @@ for (const [port, version] of [
   test(`mobile legacy entry preserves query and performs common actions on real ${version}`, async ({
     page,
   }) => {
+    test.skip(!(await isPortOpen(port)), `Real lab daemon on port ${port} is not running`);
     await page.setViewportSize({ width: 390, height: 844 });
     const name = `twui-mobile-${randomUUID()}`,
       data = fixture(name);
@@ -28,8 +29,9 @@ for (const [port, version] of [
       .click();
     const row = page.locator('.mobile-transfer').filter({ hasText: name });
     await expect(row).toBeVisible();
-    await row.click();
+    // Select before opening the detail bottom sheet, which covers the list on phones.
     await row.getByRole('checkbox').check();
+    await row.click();
     await expect(page.locator('.detail-pane')).toContainText(name);
     await page.getByRole('button', { name: 'Start', exact: true }).click();
     await expect(row).toContainText('Downloading');

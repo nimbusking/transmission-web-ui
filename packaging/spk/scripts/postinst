@@ -1,0 +1,22 @@
+#!/bin/sh
+. "$(dirname "$0")/common"
+
+if ! mkdir -p "$PKGVAR" 2>/dev/null; then
+    msg="无法创建套件数据目录：$PKGVAR"
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$msg" >> "$SYNOPKG_TEMP_LOGFILE"
+    fi
+    printf '%s\n' "$msg" >&2
+    exit 1
+fi
+
+err_out="$("$BIN" -init-config "$CONFIG" 2>&1)"
+rc=$?
+if [ "$rc" -ne 0 ]; then
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$err_out" >> "$SYNOPKG_TEMP_LOGFILE"
+    fi
+    printf '%s\n' "$err_out" >&2
+    exit "$rc"
+fi
+exit 0

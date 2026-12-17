@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './session-helper';
 import { readFile } from 'node:fs/promises';
 import { en, zh } from '../../src/i18n/messages';
 async function connect(page: import('@playwright/test').Page) {

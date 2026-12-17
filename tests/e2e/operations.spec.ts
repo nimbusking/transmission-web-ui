@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { fixture } from '../fixtures/torrent.mjs';
+import { seedLoginSession } from './session-helper';
 test('mixed URL/file queue settles errors, silently ignores duplicates and handles drag/drop', async ({
   page,
 }) => {
@@ -85,6 +86,7 @@ test('mixed URL/file queue settles errors, silently ignores duplicates and handl
   expect(rows).toHaveLength(3);
 });
 test('task identity changes during confirmation reject deletion', async ({ page }) => {
+  await seedLoginSession(page);
   let hash = 'a'.repeat(40),
     removes = 0;
   await page.route('**/app-config.json', (route) =>
@@ -130,6 +132,7 @@ test('task identity changes during confirmation reject deletion', async ({ page 
 test('cancelling a sequential batch leaves submitted command intact and skips the rest', async ({
   page,
 }) => {
+  await seedLoginSession(page);
   const rows = [1, 2, 3].map((id) => ({
     id,
     hashString: String(id).repeat(40),

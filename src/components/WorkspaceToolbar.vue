@@ -18,18 +18,23 @@ import {
   Ellipsis,
   Columns3,
   ChevronDown,
+  FolderSync,
 } from '@lucide/vue';
+import { RELOCATION_LOCKED_ACTIONS } from '../domain/relocation';
 const props = defineProps<{
   ready: boolean;
   busy: boolean;
   refreshing: boolean;
   targetCount: number;
-  menu: { key: string; label: string }[];
+  lockedCount?: number;
+  menu: { key: string; label: string; disabled?: boolean }[];
   moreMenu: { key: string; label: string; disabled?: boolean }[];
   totalCount: number;
   autoRefresh: boolean;
   intervalMs: number;
   matchRunning: boolean | null;
+  showRelocation?: boolean;
+  relocationLabel?: string;
 }>();
 const emit = defineEmits<{
   add: [];
@@ -41,6 +46,7 @@ const emit = defineEmits<{
   autoRefresh: [value: boolean];
   interval: [value: number];
   resumeMatch: [];
+  relocations: [];
 }>();
 const { t } = useI18n();
 const disabled = computed(() => !props.ready || props.busy || !props.targetCount);
@@ -97,9 +103,17 @@ function selectBulk(key: string | number) {
       quaternary
       size="small"
       class="toolbar-icon"
-      :title="t(item.key)"
+      :title="
+        (lockedCount ?? 0) > 0 && RELOCATION_LOCKED_ACTIONS.has(item.key)
+          ? `${t(item.key)} — ${t('relocationLockedHint')}`
+          : t(item.key)
+      "
       :aria-label="t(item.key)"
-      :disabled="disabled || (item.key === 'rename' && targetCount !== 1)"
+      :disabled="
+        disabled ||
+        (item.key === 'rename' && targetCount !== 1) ||
+        ((lockedCount ?? 0) > 0 && RELOCATION_LOCKED_ACTIONS.has(item.key))
+      "
       @click="emit('action', item.key)"
     >
       <component :is="item.icon" :size="18" aria-hidden="true" />
@@ -164,6 +178,18 @@ function selectBulk(key: string | number) {
     </div>
     <NButton v-if="matchRunning !== null" size="small" @click="emit('resumeMatch')">
       {{ t('matchFolders') }}{{ matchRunning ? ' •' : '' }}
+    </NButton>
+    <NButton
+      v-if="showRelocation"
+      size="small"
+      secondary
+      class="toolbar-relocation"
+      data-testid="toolbar-relocations"
+      :aria-label="relocationLabel || t('relocations')"
+      @click="emit('relocations')"
+    >
+      <template #icon><FolderSync :size="16" aria-hidden="true" /></template>
+      {{ relocationLabel || t('relocations') }}
     </NButton>
   </nav>
 </template>

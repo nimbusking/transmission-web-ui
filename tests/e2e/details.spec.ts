@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './session-helper';
 test('10000 files stay virtual and filtering preserves original RPC indexes', async ({ page }) => {
   const commands: any[] = [],
     files = Array.from({ length: 10000 }, (_, index) => ({

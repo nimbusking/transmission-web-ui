@@ -1,7 +1,8 @@
 #!/bin/sh
 # Run the isolated login-integrated installer test inside Docker.
 # Optional environment variables (installer paths must use container paths rooted at /repo/):
-#   TWUI_TEST_INSTALLER               Candidate installer path (default: /repo/artifacts/nas-2.1.8/install-transmission-web-ui.sh)
+#   TWUI_TEST_INSTALLER               Candidate installer path (default: derived from package.json version under /repo/artifacts/)
+#   TWUI_TEST_ARCHIVE                 Optional archive path passed to candidate installer via --archive
 #   TWUI_TEST_BASELINE_INSTALLER      Optional baseline installer path for upgrade testing
 #   TWUI_TEST_INITIAL_PACKAGE_VERSION Optional initial /var/packages/transmission/INFO version (e.g. 4.1.4-32)
 #   TWUI_SC_CURRENT                   Target SynoCommunity package version (default: 4.1.5-33)
@@ -19,13 +20,26 @@ to_host_path() {
 sc_curr=${TWUI_SC_CURRENT:-4.1.5-33}
 sc_curr_daemon=${sc_curr%%-*}
 
-installer=${TWUI_TEST_INSTALLER:-/repo/artifacts/nas-2.1.8/install-transmission-web-ui.sh}
+if [ -n "${TWUI_TEST_INSTALLER:-}" ]; then
+  installer=$TWUI_TEST_INSTALLER
+else
+  pkg_version=$(node -p "JSON.parse(require('node:fs').readFileSync('package.json','utf8')).version")
+  if [ -f "$repo/artifacts/regression/${pkg_version}/package/install-transmission-web-ui.sh" ]; then
+    installer="/repo/artifacts/regression/${pkg_version}/package/install-transmission-web-ui.sh"
+  else
+    installer="/repo/artifacts/nas-${pkg_version}/install-transmission-web-ui.sh"
+  fi
+fi
 test -f "$(to_host_path "$installer")"
 
 set -- \
   -e "TWUI_TEST_INSTALLER=$installer" \
   -e "TWUI_SC_CURRENT=$sc_curr" \
   -e "TWUI_SC_PACKAGE_VERSION=$sc_curr"
+if [ -n "${TWUI_TEST_ARCHIVE:-}" ]; then
+  test -f "$(to_host_path "$TWUI_TEST_ARCHIVE")"
+  set -- "$@" -e "TWUI_TEST_ARCHIVE=$TWUI_TEST_ARCHIVE"
+fi
 if [ -n "${TWUI_TEST_BASELINE_INSTALLER:-}" ]; then
   test -f "$(to_host_path "$TWUI_TEST_BASELINE_INSTALLER")"
   set -- "$@" -e "TWUI_TEST_BASELINE_INSTALLER=$TWUI_TEST_BASELINE_INSTALLER"

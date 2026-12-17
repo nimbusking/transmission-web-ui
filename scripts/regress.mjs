@@ -65,6 +65,8 @@ const S0_STEPS = [
   { name: 'check:size', command: 'npm', args: ['run', 'check:size'] },
   { name: 'spec:validate', command: 'npm', args: ['run', 'spec:validate'] },
   { name: 'test:installer', command: 'npm', args: ['run', 'test:installer'] },
+  { name: 'helper:go', kind: 'helper-go' },
+  { name: 'spk:test', command: 'bash', args: ['packaging/spk/test.sh'] },
 ];
 
 const ALL_PLANNED_STEPS = [
@@ -73,6 +75,7 @@ const ALL_PLANNED_STEPS = [
   { stage: 'S4', name: 'package:nas' },
   { stage: 'S4', name: 'verify-package' },
   { stage: 'LAB', name: 'lab:rebuild' },
+  { stage: 'HELPER', name: 'helper:lab' },
   ...PROTOCOL_STEPS.map((s) => ({ stage: 'S1', name: s.name })),
   { stage: 'S2', name: 'browser:functional' },
   { stage: 'S2', name: 'browser:mock-e2e' },
@@ -191,27 +194,36 @@ function sha256File(filePath) {
   return createHash('sha256').update(readFileSync(filePath)).digest('hex');
 }
 
-function runCommandToLog(command, args, { logPath, env = {}, append = false } = {}) {
+function runCommandToLog(
+  command,
+  args,
+  { logPath, env = {}, append = false, cwd = REPO_ROOT } = {},
+) {
   return new Promise((resolve) => {
     mkdirSync(path.dirname(logPath), { recursive: true });
     const stream = createWriteStream(logPath, { flags: append ? 'a' : 'w' });
     const startedAt = Date.now();
-    const header = `$ ${command} ${args.join(' ')}\n`;
+    const cwdNote = cwd !== REPO_ROOT ? ` (cwd=${toRepoRelative(cwd)})` : '';
+    const header = `$ ${command} ${args.join(' ')}${cwdNote}\n`;
     stream.write(header);
 
     const chunks = [];
+    const stdoutChunks = [];
     const child = spawn(command, args, {
-      cwd: REPO_ROOT,
+      cwd,
       env: { ...process.env, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
-    const onData = (chunk) => {
+    child.stdout.on('data', (chunk) => {
       stream.write(chunk);
       chunks.push(chunk);
-    };
-    child.stdout.on('data', onData);
-    child.stderr.on('data', onData);
+      stdoutChunks.push(chunk);
+    });
+    child.stderr.on('data', (chunk) => {
+      stream.write(chunk);
+      chunks.push(chunk);
+    });
 
     let settled = false;
     const finish = (code, signal, error) => {
@@ -228,12 +240,14 @@ function runCommandToLog(command, args, { logPath, env = {}, append = false } = 
       );
       stream.end(() => {
         const output = Buffer.concat(chunks).toString('utf8');
+        const stdout = Buffer.concat(stdoutChunks).toString('utf8');
         resolve({
           ok: !error && code === 0,
           code,
           signal,
           durationMs,
           output,
+          stdout,
         });
       });
     };
@@ -380,6 +394,7 @@ async function main() {
   const logsDir = path.join(runDir, 'logs');
   const protocolDir = path.join(runDir, 'protocol');
   const browserDir = path.join(runDir, 'browser');
+  const helperDir = path.join(runDir, 'helper');
   const packageDir = path.join(runDir, 'package');
   const webDir = path.join(runDir, 'web');
   const nasSimDir = path.join(runDir, 'nas-simulation');
@@ -391,6 +406,7 @@ async function main() {
   mkdirSync(logsDir, { recursive: true });
   mkdirSync(protocolDir, { recursive: true });
   mkdirSync(browserDir, { recursive: true });
+  mkdirSync(helperDir, { recursive: true });
   mkdirSync(nasSimDir, { recursive: true });
 
   const startedAt = new Date().toISOString();
@@ -411,6 +427,7 @@ async function main() {
   let buildId = null;
   let packageMeta = null;
   let baselineMeta = null;
+  let helperMeta = null;
   let labStarted = false;
   let stoppedBy = null;
 
@@ -555,9 +572,52 @@ async function main() {
     // 2. S0: 静态检查（任一失败立即停止）
     if (!stoppedBy) {
       for (const s0 of S0_STEPS) {
-        const res = await executeStep('S0', s0.name, ({ logPath, append }) =>
-          runCommandToLog(s0.command, s0.args, { logPath, append }),
-        );
+        const res = await executeStep('S0', s0.name, async ({ logPath, append }) => {
+          if (s0.kind === 'helper-go') {
+            const helperCwd = path.join(REPO_ROOT, 'helper');
+            const fmtRes = await runCommandToLog('gofmt', ['-l', '.'], {
+              logPath,
+              append,
+              cwd: helperCwd,
+            });
+            if (!fmtRes.ok) {
+              return { ok: false, output: fmtRes.output, reason: 'gofmt 执行失败' };
+            }
+            const unformatted = fmtRes.stdout.trim();
+            if (unformatted) {
+              const msg = `[error] gofmt -l . 发现未格式化文件：\n${unformatted}\n`;
+              appendLogText(logPath, msg);
+              return {
+                ok: false,
+                output: `${fmtRes.output}\n${msg}`,
+                reason: 'helper/ 存在未按 gofmt 格式化的 Go 文件',
+              };
+            }
+            const vetRes = await runCommandToLog('go', ['vet', './...'], {
+              logPath,
+              append: true,
+              cwd: helperCwd,
+            });
+            if (!vetRes.ok) {
+              return {
+                ok: false,
+                output: `${fmtRes.output}\n${vetRes.output}`,
+                reason: 'go vet ./... 失败',
+              };
+            }
+            const testRes = await runCommandToLog('go', ['test', '-race', '-count=3', './...'], {
+              logPath,
+              append: true,
+              cwd: helperCwd,
+            });
+            return {
+              ok: testRes.ok,
+              output: `${fmtRes.output}\n${vetRes.output}\n${testRes.output}`,
+              reason: testRes.ok ? null : 'go test -race -count=3 ./... 失败',
+            };
+          }
+          return runCommandToLog(s0.command, s0.args, { logPath, append });
+        });
         if (res.status !== 'pass') {
           stoppedBy = { stage: 'S0', name: s0.name };
           break;
@@ -631,6 +691,49 @@ async function main() {
           }
           log(`[ok] manifest.json version=${manifest.version}, uiVersion=${manifest.uiVersion}`);
 
+          const helperManifest = manifest.helper;
+          if (!helperManifest || typeof helperManifest !== 'object') {
+            throw new Error('manifest.json 缺少 helper 字段');
+          }
+          const requiredStrFields = ['package', 'version', 'file', 'sha256', 'arch', 'os_min'];
+          for (const field of requiredStrFields) {
+            if (typeof helperManifest[field] !== 'string' || !helperManifest[field].trim()) {
+              throw new Error(`manifest.json helper.${field} 缺失或为空`);
+            }
+          }
+          if (!Number.isInteger(helperManifest.api) || helperManifest.api < 1) {
+            throw new Error(`manifest.json helper.api 无效：${helperManifest.api}`);
+          }
+          if (!/^[0-9a-f]{64}$/.test(helperManifest.sha256)) {
+            throw new Error(`manifest.json helper.sha256 格式无效：${helperManifest.sha256}`);
+          }
+          log(
+            `[ok] manifest.json helper package=${helperManifest.package}, version=${helperManifest.version}, api=${helperManifest.api}, arch=${helperManifest.arch}, os_min=${helperManifest.os_min}`,
+          );
+
+          const spkName = helperManifest.file;
+          const spkPath = path.join(packageDir, spkName);
+          const spkShaPath = path.join(packageDir, `${spkName}.sha256`);
+          if (!existsSync(spkPath)) {
+            throw new Error(`发布目录缺少 SPK 文件：${spkName}`);
+          }
+          if (!existsSync(spkShaPath)) {
+            throw new Error(`发布目录缺少 SPK 校验文件：${spkName}.sha256`);
+          }
+          const spkActual = sha256File(spkPath);
+          const spkRecorded = readFileSync(spkShaPath, 'utf8').trim().split(/\s+/)[0] || '';
+          if (spkRecorded !== spkActual) {
+            throw new Error(
+              `SPK SHA256 与 .sha256 文件不一致（${spkName}）：${spkRecorded} !== ${spkActual}`,
+            );
+          }
+          if (spkActual !== helperManifest.sha256) {
+            throw new Error(
+              `SPK SHA256 与 manifest.helper.sha256 不一致（${spkName}）：${spkActual} !== ${helperManifest.sha256}`,
+            );
+          }
+          log(`[ok] SHA256 ${spkName}: ${spkActual}（与 .sha256 及 manifest.helper 一致）`);
+
           const diagManifest = JSON.parse(
             readTarMember(archivePath, 'web/diagnostics-manifest.json'),
           );
@@ -663,6 +766,15 @@ async function main() {
             type: packageType,
             installer: { file: installerName, sha256: digests[installerName] },
             archive: { file: archiveName, sha256: digests[archiveName] },
+            helper: {
+              package: helperManifest.package,
+              version: helperManifest.version,
+              api: helperManifest.api,
+              file: spkName,
+              sha256: spkActual,
+              arch: helperManifest.arch,
+              os_min: helperManifest.os_min,
+            },
             manifestVersion: manifest.version,
             diagnosticsCommit: diagManifest.commit,
           };
@@ -731,6 +843,119 @@ async function main() {
       if (labRes.status !== 'pass') {
         stoppedBy = { stage: 'LAB', name: 'lab:rebuild' };
       }
+    }
+
+    // 4.5. HELPER: 旁路服务 lab 集成与浏览器 e2e（放在 LAB 之后，单步失败继续）
+    if (!stoppedBy) {
+      await executeStep('HELPER', 'helper:lab', async ({ logPath, append }) => {
+        const labResultsSrc = path.join(REPO_ROOT, '.lab', 'helper-lab', 'results.json');
+        const labReportSrc = path.join(REPO_ROOT, '.lab', 'helper-lab', 'REPORT.md');
+        const labResultsDst = path.join(helperDir, 'helper-lab-results.json');
+        const labReportDst = path.join(helperDir, 'helper-lab-report.md');
+        const e2eResultsDst = path.join(helperDir, 'helper-e2e-results.json');
+        const e2eReportRel = path.posix.join(
+          'artifacts',
+          'regression',
+          version,
+          'helper',
+          'e2e-report',
+        );
+
+        rmSync(labResultsSrc, { force: true });
+        rmSync(labResultsDst, { force: true });
+        rmSync(labReportDst, { force: true });
+        rmSync(e2eResultsDst, { force: true });
+
+        const substeps = {
+          up: 'skipped',
+          lab: 'skipped',
+          e2e: 'skipped',
+          down: options.keepLab ? 'skipped' : 'skipped',
+        };
+        const outputs = [];
+        const failureReasons = [];
+        let upOk = false;
+
+        try {
+          const upRes = await runCommandToLog('npm', ['run', 'lab:helper:up'], {
+            logPath,
+            append,
+            env: { TWUI_WEB_DIR: webDir },
+          });
+          outputs.push(upRes.output);
+          substeps.up = upRes.ok ? 'pass' : 'fail';
+          if (!upRes.ok) {
+            failureReasons.push('lab:helper:up 失败');
+          } else {
+            upOk = true;
+            const labTestRes = await runCommandToLog('npm', ['run', 'test:helper:lab'], {
+              logPath,
+              append: true,
+            });
+            outputs.push(labTestRes.output);
+            substeps.lab = labTestRes.ok ? 'pass' : 'fail';
+            if (!labTestRes.ok) {
+              failureReasons.push('test:helper:lab 失败');
+            }
+            if (existsSync(labResultsSrc)) {
+              copyFileSync(labResultsSrc, labResultsDst);
+              appendLogText(logPath, `[copied] ${toRepoRelative(labResultsDst)}\n`);
+            }
+            if (existsSync(labReportSrc)) {
+              copyFileSync(labReportSrc, labReportDst);
+              appendLogText(logPath, `[copied] ${toRepoRelative(labReportDst)}\n`);
+            }
+
+            const e2eRes = await runCommandToLog(
+              'npm',
+              ['run', 'test:e2e:helper', '--', '--add-reporter=json'],
+              {
+                logPath,
+                append: true,
+                env: {
+                  TWUI_HELPER_LAB: '1',
+                  TWUI_REPORT_DIR: e2eReportRel,
+                  PLAYWRIGHT_JSON_OUTPUT_NAME: e2eResultsDst,
+                },
+              },
+            );
+            outputs.push(e2eRes.output);
+            substeps.e2e = e2eRes.ok ? 'pass' : 'fail';
+            if (!e2eRes.ok) {
+              failureReasons.push('test:e2e:helper 失败');
+            }
+          }
+        } finally {
+          if (options.keepLab) {
+            substeps.down = 'skipped';
+            appendLogText(logPath, '\n[HELPER] 已按 --keep-lab 保留 helper lab 容器\n');
+          } else {
+            const downRes = await runCommandToLog('npm', ['run', 'lab:helper:down'], {
+              logPath,
+              append: true,
+            });
+            outputs.push(downRes.output);
+            substeps.down = downRes.ok ? 'pass' : 'fail';
+            if (!downRes.ok && upOk) {
+              failureReasons.push('lab:helper:down 失败');
+            }
+          }
+        }
+
+        helperMeta = {
+          substeps,
+          labResults: existsSync(labResultsDst) ? toRepoRelative(labResultsDst) : null,
+          labReport: existsSync(labReportDst) ? toRepoRelative(labReportDst) : null,
+          e2eResults: existsSync(e2eResultsDst) ? toRepoRelative(e2eResultsDst) : null,
+        };
+
+        const ok = failureReasons.length === 0;
+        return {
+          ok,
+          output: outputs.join('\n'),
+          reason: ok ? null : failureReasons.join('；'),
+        };
+      });
     }
 
     // 5. S1: 协议回归（单步失败继续）
@@ -822,18 +1047,22 @@ async function main() {
     if (!stoppedBy) {
       let baselineTag = null;
       let baselineReady = false;
+      let baselineInstallerContainer = null;
       const scPrevious = matrixData.synocommunity.previous;
       const scCurrent = matrixData.synocommunity.current;
       const candidateInstallerContainer = `/repo/artifacts/regression/${version}/package/install-transmission-web-ui.sh`;
 
       const baselineRes = await executeStep('S3', 'baseline:build', async ({ logPath, append }) => {
+        let gitTag = null;
         try {
-          baselineTag = previousReleaseTag({ version, cwd: REPO_ROOT });
+          gitTag = previousReleaseTag({ version, cwd: REPO_ROOT });
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);
           writeFileSync(logPath, `[error] ${msg}\n`, { flag: append ? 'a' : 'w' });
           return { ok: false, output: msg, reason: msg };
         }
+        baselineTag = gitTag;
+        baselineInstallerContainer = `/repo/.lab/baseline/${baselineTag}/install-transmission-web-ui.sh`;
         return runCommandToLog(
           process.execPath,
           ['scripts/build-baseline.mjs', '--tag', baselineTag],
@@ -844,17 +1073,16 @@ async function main() {
         );
       });
 
-      if (baselineRes.status === 'pass' && baselineTag) {
+      if (baselineRes.status === 'pass' && baselineTag && baselineInstallerContainer) {
         baselineReady = true;
-        baselineMeta = {
-          tag: baselineTag,
-          installer: `.lab/baseline/${baselineTag}/install-transmission-web-ui.sh`,
-        };
+        if (!baselineMeta) {
+          baselineMeta = {
+            tag: baselineTag,
+            source: 'git-tag',
+            installer: `.lab/baseline/${baselineTag}/install-transmission-web-ui.sh`,
+          };
+        }
       }
-
-      const baselineInstallerContainer = baselineTag
-        ? `/repo/.lab/baseline/${baselineTag}/install-transmission-web-ui.sh`
-        : null;
 
       await executeStep('S3', 'test:installer:cwd', ({ logPath, append }) =>
         runCommandToLog('npm', ['run', 'test:installer:cwd'], { logPath, append }),
@@ -976,6 +1204,7 @@ async function main() {
     },
     package: packageMeta,
     baseline: baselineMeta,
+    helper: helperMeta,
     steps: stepResults,
     unexecuted,
     infraRetries,

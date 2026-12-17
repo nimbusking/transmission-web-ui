@@ -7,6 +7,7 @@ import json
 import os
 import pty
 import pwd
+import re
 import select
 import shutil
 import subprocess
@@ -29,6 +30,12 @@ SC_PREVIOUS = os.environ.get('TWUI_SC_PREVIOUS') or '4.1.4-32'
 SC_CURRENT = os.environ.get('TWUI_SC_CURRENT') or '4.1.5-33'
 SC_PREVIOUS_DAEMON = SC_PREVIOUS.split('-', 1)[0]
 SC_CURRENT_DAEMON = SC_CURRENT.split('-', 1)[0]
+# First Web UI release whose installer accepts SC_CURRENT (4.1.5-33 support shipped in 2.1.8).
+CURRENT_SUPPORTED_SINCE = os.environ.get('TWUI_SC_CURRENT_SUPPORTED_SINCE') or '2.1.8'
+
+
+def version_tuple(value: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.match(r'(\d+)\.(\d+)\.(\d+)', value).groups())
 
 PKG_ROOT = Path('/var/packages/transmission')
 APPSTORE_LINK = Path('/volume1/@appstore/transmission')
@@ -748,20 +755,32 @@ exec sudo -u sc-transmission env -i \\
         # ------------------------------------------------------------------
         # Step e: Reproduce baseline installer block on current package
         # ------------------------------------------------------------------
-        begin_step('e', f'reproduce_baseline_{baseline_version}_block_on_{SC_CURRENT_DAEMON}')
-
-        block_code, block_output = run_installer(
-            str(baseline_path), '--mode', 'package', '--check', expect_success=False
-        )
-        assert SC_PREVIOUS in block_output, f'Expected "{SC_PREVIOUS}" in baseline block output:\n{block_output}'
-
-        finish_step(
-            {
-                'exitCode': block_code,
-                'containsPreviousPackageVersion': True,
-                'previousPackageVersion': SC_PREVIOUS,
-            }
-        )
+        # SC_CURRENT support landed in CURRENT_SUPPORTED_SINCE. An older baseline
+        # must reproduce the block; a newer one must accept the package as-is.
+        baseline_blocks = version_tuple(baseline_version) < version_tuple(CURRENT_SUPPORTED_SINCE)
+        if baseline_blocks:
+            begin_step('e', f'reproduce_baseline_{baseline_version}_block_on_{SC_CURRENT_DAEMON}')
+            block_code, block_output = run_installer(
+                str(baseline_path), '--mode', 'package', '--check', expect_success=False
+            )
+            assert SC_PREVIOUS in block_output, f'Expected "{SC_PREVIOUS}" in baseline block output:\n{block_output}'
+            finish_step(
+                {
+                    'exitCode': block_code,
+                    'containsPreviousPackageVersion': True,
+                    'previousPackageVersion': SC_PREVIOUS,
+                }
+            )
+        else:
+            begin_step('e', f'baseline_{baseline_version}_accepts_{SC_CURRENT_DAEMON}')
+            check_code, _ = run_installer(str(baseline_path), '--mode', 'package', '--check', expect_success=True)
+            finish_step(
+                {
+                    'exitCode': check_code,
+                    'baselineSupportsCurrentPackage': True,
+                    'currentSupportedSince': CURRENT_SUPPORTED_SINCE,
+                }
+            )
 
         # ------------------------------------------------------------------
         # Step f: Candidate hot update on current package

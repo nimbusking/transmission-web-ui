@@ -91,6 +91,73 @@ services:
     volumes: ["./proxy.py:/proxy.py:ro,z"]
     ports: ["127.0.0.1:19098:8080"]
     networks: [lab]
+  helper-init:
+    image: debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+    profiles: [helper]
+    restart: "no"
+    network_mode: none
+    entrypoint: ["sh", "-c", "chown 1500:1500 /srv/twui-a /var/lib/twui-helper && chmod 0775 /srv/twui-a && chmod 0700 /var/lib/twui-helper"]
+    volumes:
+      - "helper-a:/srv/twui-a"
+      - "helper-data:/var/lib/twui-helper"
+  tr415-helper:
+    image: twui-lab/transmission:4.1.5
+    profiles: [helper]
+    environment: {TR_USER: lab, TR_PASS: lab-only-password, TR_RPC_PORT: "9093"}
+    ports: ["127.0.0.1:19085:9091"]
+    volumes:
+      - "helper-tr-config:/config"
+      - "helper-tr-data:/data"
+      - "./entrypoint.py:/entrypoint.py:ro,z"
+      - "helper-a:/srv/twui-a"
+      - "helper-b:/srv/twui-b:z"
+    networks: [lab]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1',9093),2).close()"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+      start_period: 1s
+  helper:
+    image: twui-lab/helper:local
+    profiles: [helper]
+    build:
+      context: ../helper
+      dockerfile: ../lab/Dockerfile.helper
+    network_mode: "service:tr415-helper"
+    user: "1500:1500"
+    depends_on:
+      tr415-helper: {condition: service_healthy}
+      helper-init: {condition: service_completed_successfully}
+    volumes:
+      - "./helper-config.json:/etc/twui-helper/config.json:ro,z"
+      - "helper-data:/var/lib/twui-helper"
+      - "helper-a:/srv/twui-a"
+      - "helper-b:/srv/twui-b:z"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9095 && printf 'GET /transmission/helper/v1/health HTTP/1.0\\r\\nHost: 127.0.0.1\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+      start_period: 1s
+  helper-nginx:
+    image: nginx:stable-alpine@sha256:901e593c95dc85f5a729f5765516321366ef4ac401821431d408897e95287d0a
+    profiles: [helper]
+    network_mode: "service:tr415-helper"
+    depends_on:
+      tr415-helper: {condition: service_healthy}
+      helper: {condition: service_healthy}
+    volumes:
+      - "../release/login-nginx.conf:/etc/nginx/conf.d/default.conf:ro,z"
+      - "${TWUI_WEB_DIR:-../dist}:/usr/local/share/transmission-web-ui-login/web:ro,z"
+      - "helper-a:/srv/twui-a:ro"
+      - "helper-b:/srv/twui-b:ro,z"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9091/transmission/web/"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+      start_period: 1s
 networks:
   lab: {}
 volumes:
@@ -112,3 +179,13 @@ volumes:
   tr415-data: {}
   seed-config: {}
   seed-data: {}
+  helper-tr-config: {}
+  helper-tr-data: {}
+  helper-data: {}
+  helper-a: {}
+  helper-b:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1g,mode=1777

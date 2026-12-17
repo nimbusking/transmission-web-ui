@@ -3,11 +3,16 @@ import { test, expect } from '@playwright/test';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { offlineReplay } from '../helpers/diagnostics';
+import { hasPreviewReplayHtml, hasReplayBuildArtifacts } from './session-helper';
 
 test('controlled state defect is reproduced on original build and corrected by candidate', async ({
   page,
   browser,
 }, info) => {
+  test.skip(
+    !hasPreviewReplayHtml() || !hasReplayBuildArtifacts(true),
+    'Requires replay and fault builds matching the preview build (npm run test:diagnostics:replay)',
+  );
   let status = 4;
   await page.route('**/rpc', async (route) => {
     const body = route.request().postDataJSON();

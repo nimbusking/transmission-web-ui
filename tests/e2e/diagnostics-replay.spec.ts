@@ -1,6 +1,7 @@
 import { offlineReplay } from '../helpers/diagnostics';
 import { test, expect, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { hasPreviewReplayHtml } from './session-helper';
 
 async function fixture(page: Page, scenario: string) {
   let armed = false;
@@ -104,6 +105,7 @@ for (const scenario of [
     page,
     browser,
   }, testInfo) => {
+    test.skip(!hasPreviewReplayHtml(), 'Requires replay build (npm run test:diagnostics:replay)');
     test.setTimeout(45000);
     await fixture(page, scenario);
     await page.evaluate(() =>

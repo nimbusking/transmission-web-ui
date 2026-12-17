@@ -1,6 +1,6 @@
 {
   "name": "transmission-web-ui",
-  "version": "2.1.9",
+  "version": "2.2.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -15,6 +15,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:e2e:helper": "TWUI_HELPER_LAB=1 playwright test --config=playwright.helper.config.ts",
     "test:rpc": "node scripts/test-rpc.mjs",
     "test:installer": "bash tests/install/installer.test.sh && sh tests/install/embedded-helpers.test.sh",
     "test:installer:cwd": "sh tests/install/service-cwd.test.sh",
@@ -23,8 +24,11 @@
     "test:login-entry": "node scripts/test-login-entry.mjs",
     "test:performance": "playwright test --project=chromium tests/e2e/performance.spec.ts",
     "lab:up": "docker compose -p twui-lab -f lab/compose.yaml --profile auth up -d --build",
-    "lab:down": "docker compose -p twui-lab -f lab/compose.yaml --profile auth --profile fixtures --profile proxy down",
+    "lab:down": "docker compose -p twui-lab -f lab/compose.yaml --profile auth --profile fixtures --profile proxy --profile helper down",
+    "lab:helper:up": "docker compose -p twui-lab -f lab/compose.yaml --profile helper up -d --build --wait helper-init tr415-helper helper helper-nginx",
+    "lab:helper:down": "docker compose -p twui-lab -f lab/compose.yaml --profile helper rm -s -f -v helper-init tr415-helper helper helper-nginx && docker volume rm -f twui-lab_helper-a twui-lab_helper-b twui-lab_helper-data twui-lab_helper-tr-config twui-lab_helper-tr-data",
     "lab:seed": "node scripts/seed-lab.mjs",
+    "test:helper:lab": "node scripts/test-helper-lab.mjs",
     "regress": "node scripts/regress.mjs",
     "regress:preflight": "node scripts/regress-preflight.mjs",
     "accept:nas": "node scripts/accept-nas.mjs",

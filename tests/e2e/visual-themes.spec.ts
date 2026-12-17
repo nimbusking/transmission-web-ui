@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './session-helper';
 import { defaultSettings } from '../../src/domain/torrents';
 const skins = ['Modern', 'Metro', 'Material', 'Cupertino'];
 const layouts = ['Workbench', 'Console', 'Studio', 'Focus'];

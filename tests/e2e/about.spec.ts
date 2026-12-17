@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './session-helper';
 import { readFileSync } from 'node:fs';
 import { defaultSettings } from '../../src/domain/torrents';
 import { PROJECT_LINKS } from '../../src/project';

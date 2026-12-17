@@ -1,0 +1,103 @@
+#!/bin/sh
+. "$(dirname "$0")/common"
+
+check_health() {
+    if command -v curl >/dev/null 2>&1; then
+        http_proxy= https_proxy= HTTP_PROXY= HTTPS_PROXY= \
+            curl -fsS --max-time 1 "$HEALTH_URL" >/dev/null 2>&1
+        return $?
+    elif command -v wget >/dev/null 2>&1; then
+        http_proxy= https_proxy= HTTP_PROXY= HTTPS_PROXY= \
+            wget -q -T 1 -O /dev/null "$HEALTH_URL" >/dev/null 2>&1
+        return $?
+    fi
+    return 0
+}
+
+case "$1" in
+    start)
+        is_running && exit 0
+        mkdir -p "$PKGVAR"
+        if [ ! -f "$CONFIG" ]; then
+            log_msg "启动失败：配置文件不存在（$CONFIG），请检查配置或重新安装套件。"
+            exit 1
+        fi
+        # Rotate log when larger than 10 MiB (keep one .1 backup).
+        if [ -f "$LOGFILE" ]; then
+            log_size="$(wc -c < "$LOGFILE" | tr -d '[:space:]')"
+            if [ -n "$log_size" ] && [ "$log_size" -gt 10485760 ]; then
+                mv -f "$LOGFILE" "$LOGFILE.1"
+            fi
+        fi
+
+        nohup "$BIN" -config "$CONFIG" >> "$LOGFILE" 2>&1 </dev/null &
+        echo $! > "$PIDFILE"
+
+        has_http_client=0
+        if command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1; then
+            has_http_client=1
+        fi
+
+        i=0
+        ready=0
+        while [ "$i" -lt 5 ]; do
+            sleep 1
+            if ! is_running; then
+                break
+            fi
+            if [ "$has_http_client" -eq 1 ]; then
+                if check_health; then
+                    ready=1
+                    break
+                fi
+            else
+                ready=1
+                break
+            fi
+            i=$((i + 1))
+        done
+
+        if [ "$ready" -eq 1 ]; then
+            exit 0
+        fi
+
+        if is_running; then
+            pid="$(cat "$PIDFILE" 2>/dev/null)"
+            kill -TERM "$pid" 2>/dev/null || true
+            sleep 1
+            if kill -0 "$pid" 2>/dev/null; then
+                kill -KILL "$pid" 2>/dev/null || true
+            fi
+        fi
+        rm -f "$PIDFILE"
+        log_msg "启动失败：服务未能通过健康检查或已退出，请查看上方错误日志（例如端口被占用或配置无效）。"
+        exit 1
+        ;;
+    stop)
+        if is_running; then
+            pid="$(cat "$PIDFILE" 2>/dev/null)"
+            kill -TERM "$pid" 2>/dev/null
+            i=0
+            while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 30 ]; do
+                sleep 1
+                i=$((i + 1))
+            done
+            if kill -0 "$pid" 2>/dev/null; then
+                kill -KILL "$pid" 2>/dev/null
+            fi
+        fi
+        rm -f "$PIDFILE"
+        exit 0
+        ;;
+    status)
+        is_running && exit 0
+        exit 3
+        ;;
+    log)
+        echo "$LOGFILE"
+        exit 0
+        ;;
+    *)
+        exit 1
+        ;;
+esac

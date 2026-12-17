@@ -3,11 +3,16 @@ import { createServer } from 'node:http';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { offlineReplay } from '../helpers/diagnostics';
+import { hasReplayBuildArtifacts } from './session-helper';
 
 test('production UI records, downloads and replays a pause without developer capture hooks', async ({
   page,
   browser,
 }, info) => {
+  test.skip(
+    !hasReplayBuildArtifacts(false),
+    'Requires a replay build matching the preview build (npm run test:diagnostics:replay)',
+  );
   let status = 4;
   await page.route('**/rpc', (route) => {
     const body = route.request().postDataJSON();

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './session-helper';
 const skins = ['Modern', 'Metro', 'Material', 'Cupertino'];
 async function fixture(page: Page) {
   const calls: string[] = [];

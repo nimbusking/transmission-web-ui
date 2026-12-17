@@ -76,7 +76,8 @@ export interface Session {
   'session-id'?: string;
   [key: string]: any;
 }
-export type ResultStatus = 'success' | 'duplicate' | 'failed' | 'cancelled' | 'unknown' | 'skipped';
+export type ResultStatus =
+  'success' | 'duplicate' | 'failed' | 'cancelled' | 'unknown' | 'skipped' | 'unsent';
 export interface ItemResult {
   id: number | string;
   name: string;

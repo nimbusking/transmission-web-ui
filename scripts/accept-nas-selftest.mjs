@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadMatrix } from './lib/matrix.mjs';
 import { fixture } from '../tests/fixtures/torrent.mjs';
+import { probeHelperHealth } from './accept-nas.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LAB_USER = process.env.TWUI_LAB_USER || 'lab';
@@ -20,13 +21,13 @@ const RPC_BATCH_SIZE = 250;
 const COMPACT_SNAPSHOT_THRESHOLD = 50;
 const HANG_SCENARIO_TIMEOUT_MS = 60_000;
 const USAGE = `NAS 验收自测脚本
-用法：node scripts/accept-nas-selftest.mjs [--repeat <次数>] [--existing <数量>] [--scenario <1|all>]
+用法：node scripts/accept-nas-selftest.mjs [--repeat <次数>] [--existing <数量>] [--scenario <1|helper|all>]
 
 参数：
-  --repeat <次数>     场景 1 连续运行次数（默认 ${DEFAULT_REPEAT}）
-  --existing <数量>   预置已有任务数量（默认 ${DEFAULT_EXISTING}，至少 1 个运行中，其余暂停）
-  --scenario <1|all>  运行场景范围（默认 all：场景 1–5；设为 1 时仅运行场景 1）
-  --help, -h          显示帮助
+  --repeat <次数>          场景 1 连续运行次数（默认 ${DEFAULT_REPEAT}）
+  --existing <数量>        预置已有任务数量（默认 ${DEFAULT_EXISTING}，至少 1 个运行中，其余暂停）
+  --scenario <1|helper|all> 运行场景范围（默认 all：helper 探测 5 类 + 场景 1–5；helper 仅测只读探测；1 仅测场景 1）
+  --help, -h               显示帮助
 `;
 
 function parsePositiveInt(flag, val) {
@@ -66,16 +67,16 @@ function parseArgs(argv) {
     }
     if (arg === '--scenario') {
       const val = argv[++i];
-      if (val !== '1' && val !== 'all') {
-        throw new Error('--scenario 仅支持 1 或 all');
+      if (val !== '1' && val !== 'helper' && val !== 'all') {
+        throw new Error('--scenario 仅支持 1、helper 或 all');
       }
       scenario = val;
       continue;
     }
     if (arg.startsWith('--scenario=')) {
       const val = arg.slice('--scenario='.length);
-      if (val !== '1' && val !== 'all') {
-        throw new Error('--scenario 仅支持 1 或 all');
+      if (val !== '1' && val !== 'helper' && val !== 'all') {
+        throw new Error('--scenario 仅支持 1、helper 或 all');
       }
       scenario = val;
       continue;
@@ -534,11 +535,136 @@ async function runScenario1Pass({
   return { res, json, aboutPng };
 }
 
+async function runHelperProbeSelftest() {
+  console.log('\n--- 旁路服务只读探测自测（本地 HTTP 模拟 5 类响应） ---');
+  let mode = 'compatible';
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    requests.push({
+      method: req.method || '',
+      url: req.url || '',
+      authorization: req.headers.authorization,
+    });
+    if (mode === 'compatible') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ service: 'twui-helper', version: '1.0.0', api: 1 }));
+    } else if (mode === 'incompatible-api') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ service: 'twui-helper', version: '2.0.0', api: 2 }));
+    } else if (mode === 'incompatible-service') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ service: 'other-service', version: '1.0.0', api: 1 }));
+    } else if (mode === 'status-502') {
+      res.writeHead(502, { 'content-type': 'text/plain' });
+      res.end('Bad Gateway');
+    } else if (mode === 'status-503') {
+      res.writeHead(503, { 'content-type': 'text/plain' });
+      res.end('Service Unavailable');
+    } else if (mode === 'status-404') {
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end('Not Found');
+    } else if (mode === 'status-500') {
+      res.writeHead(500, { 'content-type': 'text/plain' });
+      res.end('Internal Server Error');
+    } else {
+      res.writeHead(418);
+      res.end();
+    }
+  });
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve());
+  });
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}/transmission/web/`;
+
+  try {
+    // 1. 200 且 service == "twui-helper"、api == 1 -> pass
+    mode = 'compatible';
+    const r1 = await probeHelperHealth(baseUrl);
+    assert.equal(r1.status, 'pass');
+    assert.equal(r1.httpStatus, 200);
+    assert.equal(r1.service, 'twui-helper');
+    assert.equal(r1.version, '1.0.0');
+    assert.equal(r1.api, 1);
+    assert.equal(r1.message, '旁路服务已安装，版本 1.0.0，API 兼容');
+
+    // 2. 200 但 api != 1 或 service 不符 -> warn
+    mode = 'incompatible-api';
+    const r2a = await probeHelperHealth(baseUrl);
+    assert.equal(r2a.status, 'warn');
+    assert.equal(r2a.httpStatus, 200);
+    assert.equal(r2a.message, '旁路服务版本不兼容');
+
+    mode = 'incompatible-service';
+    const r2b = await probeHelperHealth(baseUrl);
+    assert.equal(r2b.status, 'warn');
+    assert.equal(r2b.httpStatus, 200);
+    assert.equal(r2b.message, '旁路服务版本不兼容');
+
+    // 3. 502 / 503 -> info
+    mode = 'status-502';
+    const r3a = await probeHelperHealth(baseUrl);
+    assert.equal(r3a.status, 'info');
+    assert.equal(r3a.httpStatus, 502);
+    assert.equal(r3a.message, '旁路服务未安装或未运行');
+
+    mode = 'status-503';
+    const r3b = await probeHelperHealth(baseUrl);
+    assert.equal(r3b.status, 'info');
+    assert.equal(r3b.httpStatus, 503);
+    assert.equal(r3b.message, '旁路服务未安装或未运行');
+
+    // 4. 404 -> info
+    mode = 'status-404';
+    const r4 = await probeHelperHealth(baseUrl);
+    assert.equal(r4.status, 'info');
+    assert.equal(r4.httpStatus, 404);
+    assert.equal(r4.message, '登录入口为 v1 模板，未包含旁路服务路由');
+
+    // 5a. 其他状态码 -> warn 且含状态码
+    mode = 'status-500';
+    const r5a = await probeHelperHealth(baseUrl);
+    assert.equal(r5a.status, 'warn');
+    assert.equal(r5a.httpStatus, 500);
+    assert.ok(r5a.message.includes('500'), `应包含状态码 500，实际：${r5a.message}`);
+  } finally {
+    await new Promise((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+  }
+
+  // 5b. 网络错误（已关闭端口）-> warn
+  const r5b = await probeHelperHealth(`http://127.0.0.1:${port}`);
+  assert.equal(r5b.status, 'warn');
+  assert.equal(r5b.httpStatus, null);
+
+  // 断言探测过程中只出现无认证的 GET /transmission/helper/v1/health 请求
+  assert.equal(requests.length, 7, `预期 7 次本地探测请求，实际 ${requests.length}`);
+  for (const req of requests) {
+    assert.equal(req.method, 'GET', `探测仅允许 GET 请求，实际为 ${req.method}`);
+    assert.equal(req.url, '/transmission/helper/v1/health', `探测路径不符：${req.url}`);
+    assert.equal(req.authorization, undefined, '探测请求不得携带 Authorization 认证头');
+  }
+
+  console.log(
+    '旁路服务只读探测自测 PASS：5 类响应（200 兼容 / 200 不兼容 / 502&503 未安装 / 404 v1 模板 / 500&网络错误）全部通过，且仅发起无认证 GET 请求',
+  );
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
     console.log(USAGE);
     return;
+  }
+
+  if (options.scenario === 'helper' || options.scenario === 'all') {
+    await runHelperProbeSelftest();
+    if (options.scenario === 'helper') {
+      return;
+    }
   }
 
   const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));

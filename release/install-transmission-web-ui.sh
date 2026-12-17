@@ -423,6 +423,7 @@ cat > "$work/login-entry.sh" <<'TWUI_EMBEDDED_HELPER_4_END'
 login_root=/usr/local/share/transmission-web-ui-login
 login_conf=/etc/nginx/conf.d/http.transmission-web-ui-login.conf
 login_state=off
+login_template=
 login_port() { sed -n 's/^[[:space:]]*"rpc-port"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' /var/packages/transmission/var/settings.json; }
 login_set_port() {
   [ "$(login_port)" = "$1" ] || return 1
@@ -440,7 +441,17 @@ login_inspect() {
     [ "$login_page" != off ] || fail '已存在受管理登录入口，不能跳过它更新界面。'
     [ -d "$login_root" ] && [ ! -L "$login_root" ] && [ "$(stat -c %u "$login_root")" = 0 ] || fail '登录入口目录身份不符。'
     [ "$(cat "$login_root/.managed" 2>/dev/null)" = twui-login-v1 ] || fail '不是受管理的登录入口。'
-    [ ! -L "$login_conf" ] && cmp -s "$login_conf" "$work/login-nginx.conf" && cmp -s "$login_conf" "$login_root/nginx.conf" || fail '登录入口配置已修改，拒绝覆盖。'
+    if [ ! -L "$login_conf" ] && cmp -s "$login_conf" "$login_root/nginx.conf"; then
+      if cmp -s "$login_conf" "$work/login-nginx.conf"; then
+        login_template=v2
+      elif cmp -s "$login_conf" "$work/login-nginx-v1.conf"; then
+        login_template=v1
+      else
+        fail '登录入口配置已修改，拒绝覆盖。'
+      fi
+    else
+      fail '登录入口配置已修改，拒绝覆盖。'
+    fi
     [ "$(login_port)" = 9093 ] && [ -r "$login_root/web/index.html" ] || fail '登录入口状态不完整。'
     login_state=existing
   else
@@ -452,6 +463,7 @@ login_inspect() {
     [ "$login_anon" = 401 ] || { [ "$login_page" != on ] || fail '原服务未启用预期的密码认证。'; return 0; }
     need netstat
     if netstat -lnt | awk '$4 ~ /:9093$/ {found=1} END {exit !found}'; then fail '登录入口需要的9093端口已占用。'; fi
+    login_template=
     login_state=new
   fi
   need nginx
@@ -459,14 +471,19 @@ login_inspect() {
   nginx -t || fail '现有nginx配置无效。'
   case "$endpoint" in http://127.0.0.1:9091/transmission/web/|http://127.0.0.1:9093/transmission/web/) :;; *) fail '登录入口集成需要默认本机endpoint，请移除自定义--endpoint。';; esac
   log '登录入口已纳入本次安装：网页保持9091；RPC继续密码认证；安装、升级和恢复同步处理登录资源。'
+  if [ "$login_state" = existing ] && [ "$login_template" = v1 ]; then
+    log '检测到登录入口模板 v1，本次安装将在同一事务内升级为 v2（含本机旁路服务路由）。'
+  fi
 }
 login_snapshot() {
   record login-state "$login_state"
+  record login-template "$login_template"
   [ "$login_state" != off ] || return 0
   record login-port "$(login_port)"
   if [ "$login_state" = existing ]; then
     cp -aL "$login_root/web" "$tx/login-old-web" || fail '登录资源备份失败。'
-    (cd "$tx" && find login-old-web -type f -exec sha256sum {} \;) > "$tx/login.sha256"
+    cp "$login_conf" "$tx/login-nginx-before.conf" || fail '登录入口配置备份失败。'
+    (cd "$tx" && { find login-old-web -type f -exec sha256sum {} \;; sha256sum login-nginx-before.conf; }) > "$tx/login.sha256"
     (cd "$tx" && sha256sum -c login.sha256 >/dev/null) || fail '登录资源备份校验失败。'
   fi
 }
@@ -495,6 +512,10 @@ login_verify() {
   cmp -s "$work/login-index" "$login_root/web/index.html" || return 1
   login_code=$(curl -sS --max-time 10 -X POST -D "$work/login-headers" -o /dev/null -w '%{http_code}' http://127.0.0.1:9091/transmission/rpc) || return 1
   [ "$login_code" = 401 ] && ! grep -qi '^WWW-Authenticate:' "$work/login-headers" || return 1
+  if [ -f "$login_conf" ] && [ ! -L "$login_conf" ] && cmp -s "$login_conf" "$work/login-nginx.conf"; then
+    login_code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:9091/transmission/helper/v1/health) || return 1
+    case "$login_code" in 200|502) :;; *) return 1;; esac
+  fi
   login_saved_endpoint=$endpoint
   endpoint=http://127.0.0.1:9091/transmission/web/
   login_ok=0
@@ -520,6 +541,12 @@ login_activate() {
     login_set_port 9091 9093 || return 1
     synopkg start transmission >/dev/null || return 1
     nginx -s reload || return 1
+  elif [ "$login_state" = existing ] && [ "$login_template" = v1 ]; then
+    printf 'template\n' >> "$tx/login-progress"
+    cp "$work/login-nginx.conf" "$login_root/nginx.conf" || return 1
+    cp "$work/login-nginx.conf" "$login_conf" || return 1
+    nginx -t || return 1
+    nginx -s reload || return 1
   fi
   # nginx reload and daemon startup are asynchronous.
   login_attempt=0
@@ -533,7 +560,10 @@ login_rollback() {
   [ -f "$tx/login-progress" ] || return 0
   login_previous=$(get login-state)
   [ ! -L "$login_root" ] || return 1
-  if [ -e "$login_conf" ]; then cmp -s "$login_conf" "$work/login-nginx.conf" || return 1; fi
+  if [ -e "$login_conf" ] || [ -L "$login_conf" ]; then
+    [ ! -L "$login_conf" ] || return 1
+    cmp -s "$login_conf" "$work/login-nginx.conf" || cmp -s "$login_conf" "$work/login-nginx-v1.conf" || return 1
+  fi
   case "$login_previous" in
     existing)
       (cd "$tx" && sha256sum -c login.sha256 >/dev/null) || return 1
@@ -542,6 +572,22 @@ login_rollback() {
       cp -aL "$tx/login-old-web" "$login_recovery/web" || return 1
       chmod 755 "$login_recovery"
       login_publish_web "releases/${login_recovery##*/}/web" || return 1
+      if [ -f "$tx/login-nginx-before.conf" ]; then
+        login_target_conf=$tx/login-nginx-before.conf
+      elif [ ! -f "$tx/login-template" ]; then
+        # Legacy 2.1.x backups predate v2 templates and therefore used v1.
+        login_target_conf=$work/login-nginx-v1.conf
+      else
+        login_target_conf=
+      fi
+      if [ -n "$login_target_conf" ]; then
+        if ! cmp -s "$login_conf" "$login_target_conf" || ! cmp -s "$login_root/nginx.conf" "$login_target_conf"; then
+          cp "$login_target_conf" "$login_root/nginx.conf" || return 1
+          cp "$login_target_conf" "$login_conf" || return 1
+          nginx -t && nginx -s reload || return 1
+          sleep 1
+        fi
+      fi
       ;;
     new)
       if [ -e "$login_conf" ]; then
@@ -563,6 +609,46 @@ login_rollback() {
 }
 TWUI_EMBEDDED_HELPER_4_END
 cat > "$work/login-nginx.conf" <<'TWUI_EMBEDDED_HELPER_5_END'
+# Managed Transmission login entry (v2): public static UI, authenticated RPC, local helper proxy.
+server {
+    listen 9091;
+    server_name _;
+    access_log off;
+    client_max_body_size 32m;
+
+    location = / { return 302 /transmission/web/; }
+    location = /transmission/web { return 302 /transmission/web/; }
+    location /transmission/web/ {
+        alias /usr/local/share/transmission-web-ui-login/web/;
+        index index.html;
+        autoindex off;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+    location = /transmission/rpc {
+        proxy_pass http://127.0.0.1:9093;
+        proxy_set_header Host 127.0.0.1:9093;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header X-Transmission-Session-Id $http_x_transmission_session_id;
+        proxy_hide_header WWW-Authenticate;
+        proxy_cache off;
+        proxy_next_upstream off;
+        proxy_read_timeout 60s;
+        add_header Cache-Control "no-store" always;
+    }
+    location /transmission/helper/ {
+        proxy_pass http://127.0.0.1:9095;
+        proxy_set_header Authorization $http_authorization;
+        proxy_hide_header WWW-Authenticate;
+        proxy_cache off;
+        proxy_next_upstream off;
+        proxy_read_timeout 30s;
+        add_header Cache-Control "no-store" always;
+    }
+    location / { return 404; }
+}
+TWUI_EMBEDDED_HELPER_5_END
+cat > "$work/login-nginx-v1.conf" <<'TWUI_EMBEDDED_HELPER_6_END'
 # Managed Transmission login entry: public static UI, authenticated RPC only.
 server {
     listen 9091;
@@ -592,7 +678,7 @@ server {
     }
     location / { return 404; }
 }
-TWUI_EMBEDDED_HELPER_5_END
+TWUI_EMBEDDED_HELPER_6_END
 }
 # This file is embedded after extract_helpers() in the standalone installer.
 set -eu
@@ -798,7 +884,14 @@ rollback() {
   fi
   # Verify the old entry and read-only RPC, rather than reporting a successful copy as recovery.
   verify_endpoint "$(get old-entry-sha)" "$tx/old-web" || return 1
-  if [ -f "$tx/login-progress" ] && [ "$(get login-state)" = existing ]; then login_verify || return 1; fi
+  if [ -f "$tx/login-progress" ] && [ "$(get login-state)" = existing ]; then
+    login_attempt=0
+    while [ "$login_attempt" -lt 10 ]; do
+      if login_verify; then break; fi
+      sleep 1; login_attempt=$((login_attempt + 1))
+    done
+    [ "$login_attempt" -lt 10 ] || return 1
+  fi
   record status rolled-back
   rm -f "$backup_root/pending"
   log "已恢复原界面及服务接入，备份保留：$tx"

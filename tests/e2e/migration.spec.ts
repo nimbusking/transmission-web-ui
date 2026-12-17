@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './session-helper';
 import { readFile } from 'node:fs/promises';
 test('legacy migration preserves old keys, backs up raw input and survives UI reset/reload', async ({
   page,

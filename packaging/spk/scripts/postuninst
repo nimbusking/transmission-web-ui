@@ -1,0 +1,39 @@
+#!/bin/sh
+. "$(dirname "$0")/common"
+
+# DSM invokes preuninst and postuninst during upgrades with
+# SYNOPKG_PKG_STATUS=UPGRADE. Preserve all private data on upgrade.
+if [ "${SYNOPKG_PKG_STATUS:-}" = "UPGRADE" ]; then
+    exit 0
+fi
+
+# Safety check: require SYNOPKG_PKGVAR to be non-empty and inside the allowed prefix.
+if [ -z "${SYNOPKG_PKGVAR:-}" ]; then
+    exit 0
+fi
+
+ALLOWED_PREFIX="/var/packages/$PKG/"
+if [ -n "${TWUI_TEST_ALLOW_PKGVAR_PREFIX:-}" ]; then
+    ALLOWED_PREFIX="$TWUI_TEST_ALLOW_PKGVAR_PREFIX"
+fi
+
+case "$SYNOPKG_PKGVAR" in
+    *".."*)
+        exit 0
+        ;;
+    "$ALLOWED_PREFIX"*)
+        ;;
+    *)
+        exit 0
+        ;;
+esac
+
+rm -f "$SYNOPKG_PKGVAR/config.json" \
+      "$SYNOPKG_PKGVAR/config.json.tmp" \
+      "$SYNOPKG_PKGVAR/settings.json" \
+      "$SYNOPKG_PKGVAR/settings.json.tmp" \
+      "$SYNOPKG_PKGVAR/twui-helper.log" \
+      "$SYNOPKG_PKGVAR/twui-helper.log.1" \
+      "$SYNOPKG_PKGVAR/twui-helper.pid"
+rm -rf "$SYNOPKG_PKGVAR/jobs"
+exit 0

@@ -1,0 +1,44 @@
+[
+  {
+    "step_title": "升级 Transmission Web UI Helper",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "以下所有字段留空表示保持原有配置不变；填写非空值将覆盖对应配置项。升级不会影响运行时设置（settings.json）和已有作业记录。",
+        "subitems": [
+          {
+            "key": "wizard_rpc_url",
+            "desc": "RPC 地址（留空保持不变）",
+            "defaultValue": ""
+          },
+          {
+            "key": "wizard_rpc_user",
+            "desc": "RPC 用户名（留空保持不变）",
+            "defaultValue": ""
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "desc": "",
+        "subitems": [
+          {
+            "key": "wizard_rpc_pass",
+            "desc": "RPC 密码（留空保持不变）"
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "如需更换授权根目录，请填写以 / 开头的绝对路径（多个目录用英文逗号分隔，填写后会整体替换原有根目录列表）；留空表示保持不变。",
+        "subitems": [
+          {
+            "key": "wizard_roots",
+            "desc": "授权根目录（留空保持不变）",
+            "defaultValue": ""
+          }
+        ]
+      }
+    ]
+  }
+]

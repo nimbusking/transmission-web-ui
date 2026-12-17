@@ -1298,3 +1298,111 @@ button:disabled {
     margin-bottom: 4px;
   }
 }
+
+.statusbar-relocation {
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font: inherit;
+  padding: 0 0 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.statusbar-relocation:hover {
+  text-decoration: underline;
+}
+.statusbar-relocation.is-offline,
+.statusbar-relocation.is-attention {
+  color: #c26a00;
+  font-weight: 600;
+}
+[data-color-mode='dark'] .statusbar-relocation.is-offline,
+[data-color-mode='dark'] .statusbar-relocation.is-attention {
+  color: #f0a020;
+}
+.statusbar-relocation.is-done {
+  color: #18a058;
+  font-weight: 600;
+}
+[data-color-mode='dark'] .statusbar-relocation.is-done {
+  color: #63e2b7;
+}
+.relocating-tag {
+  margin-left: 6px;
+  flex-shrink: 0;
+}
+.detail-header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.mobile-transfer-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.mobile-transfer-title strong {
+  margin-bottom: 0;
+  min-width: 0;
+  flex: 1;
+}
+.relocation-lock-alert {
+  margin: 0 24px 8px;
+}
+.helper-settings {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
+}
+.helper-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+}
+.helper-facts dt {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.helper-facts dd {
+  margin: 0;
+}
+.helper-roots {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.helper-root-row {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.helper-root-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.helper-root-hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+.helper-controls {
+  gap: 10px;
+}
+@media (max-width: 767px) {
+  .workspace:not(.force-desktop) .relocation-lock-alert {
+    margin: 0 16px 8px;
+  }
+}

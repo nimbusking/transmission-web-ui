@@ -9,6 +9,7 @@ import {
   NModal,
   NCheckbox,
   NSpin,
+  NTag,
   useMessage,
   NProgress,
 } from 'naive-ui';
@@ -16,6 +17,7 @@ import { useI18n } from 'vue-i18n';
 import { useAppStore } from '../stores/app';
 import { progressFraction, progressText } from '../domain/status';
 import { selectTorrents, formatBytes, errorMessage, STATUS_NAMES } from '../domain/torrents';
+import { RELOCATION_LOCKED_ACTIONS } from '../domain/relocation';
 import type { TorrentTarget } from '../domain/types';
 import TorrentTable from './TorrentTable.vue';
 import { inFolder, torrentServers } from '../domain/navigation';
@@ -36,6 +38,7 @@ const ActionDialog = defineAsyncComponent(() => import('./ActionDialog.vue'));
 const SettingsDialog = defineAsyncComponent(() => import('./SettingsDialog.vue'));
 const WorkflowDialog = defineAsyncComponent(() => import('./WorkflowDialog.vue'));
 const AboutDialog = defineAsyncComponent(() => import('./AboutDialog.vue'));
+const RelocationPanel = defineAsyncComponent(() => import('./RelocationPanel.vue'));
 const app = useAppStore(),
   { t } = useI18n(),
   message = useMessage();
@@ -205,11 +208,51 @@ function operateChecked(key: string) {
   if (!app.ready || app.operationBusy || !app.checkedIds.length) return;
   return operate(key, [], app.captureCheckedTargets());
 }
+const lockedCheckedCount = computed(
+  () => app.checkedIds.filter((id) => app.isRelocationLocked(app.byId.get(id)?.hashString)).length,
+);
+const relocationToolbarLabel = computed(() => {
+  const activeCount = app.activeRelocationJobs.length;
+  if (activeCount > 0) {
+    const { done, total } = app.activeRelocationProgress;
+    if (total > 0) return t('relocationBadge', { done, total });
+    return t('relocationBadgeActive', { count: activeCount });
+  }
+  const attentionCount = app.attentionRelocationJobs.length;
+  if (attentionCount > 0) {
+    return t('relocationBadgeAttention', { count: attentionCount });
+  }
+  return app.helperState === 'offline'
+    ? `${t('relocations')} (${t('helperState_offline')})`
+    : t('relocations');
+});
+const contextOptions = computed(() => {
+  const targets = context.value?.targets ?? [];
+  const hasLocked = app.lockedTargets(targets).length > 0;
+  return [
+    { key: 'start', label: t('start') },
+    { key: 'stop', label: t('stop') },
+    ...menu.value.map((item) => ({
+      ...item,
+      disabled:
+        (hasLocked && RELOCATION_LOCKED_ACTIONS.has(item.key)) ||
+        (item.key === 'rename' && targets.length !== 1),
+    })),
+    { key: 'remove', label: t('remove'), disabled: hasLocked },
+  ];
+});
 async function operate(key: string, ids: number[], frozen?: TorrentTarget[]) {
   context.value = null;
   try {
     captured.value = frozen ?? app.targets(ids);
     app.validateTargets(captured.value);
+    if (RELOCATION_LOCKED_ACTIONS.has(key)) {
+      const locked = app.lockedTargets(captured.value);
+      if (locked.length > 0) {
+        message.warning(t('relocationLockedSelection', { count: locked.length }));
+        return;
+      }
+    }
     if (key === 'rename' && captured.value.length !== 1)
       throw new Error(t('targetCount', { count: 1 }));
     if (commands[key]) {
@@ -326,12 +369,15 @@ function collapseOnListBlank(event: MouseEvent) {
       :busy="app.operationBusy || preparingGlobal"
       :refreshing="app.refreshing"
       :target-count="app.checkedIds.length"
+      :locked-count="lockedCheckedCount"
       :menu="menu"
       :more-menu="moreMenu"
       :total-count="app.torrents.length"
       :auto-refresh="app.settings.ui.autoRefresh"
       :interval-ms="app.settings.ui.refreshIntervalMs"
       :match-running="app.matchJob ? app.matchJob.running : null"
+      :show-relocation="app.showRelocationToolbarEntry"
+      :relocation-label="relocationToolbarLabel"
       @add="
         dropped = [];
         add = true;
@@ -347,6 +393,7 @@ function collapseOnListBlank(event: MouseEvent) {
         captured = [];
         workflow = 'matchFolders';
       "
+      @relocations="app.setRelocationPanelOpen(true)"
     />
     <button
       v-if="navOpen"
@@ -377,6 +424,16 @@ function collapseOnListBlank(event: MouseEvent) {
       <NAlert v-if="!app.storageAvailable" type="warning" :bordered="false">{{
         t('storageUnavailable')
       }}</NAlert>
+      <NAlert
+        v-if="lockedCheckedCount > 0"
+        type="info"
+        :bordered="false"
+        class="relocation-lock-alert"
+        data-testid="relocation-lock-notice"
+        role="status"
+      >
+        {{ t('relocationLockedSelection', { count: lockedCheckedCount }) }}
+      </NAlert>
       <div class="section-title">
         <div>
           <h1>{{ t(filter) }}</h1>
@@ -435,7 +492,17 @@ function collapseOnListBlank(event: MouseEvent) {
                 @update:checked="(checked) => app.toggleChecked(row.id, checked)"
               />
               <div class="mobile-transfer-content">
-                <strong>{{ row.name }}</strong>
+                <div class="mobile-transfer-title">
+                  <strong>{{ row.name }}</strong>
+                  <NTag
+                    v-if="app.isRelocationLocked(row.hashString)"
+                    size="small"
+                    type="info"
+                    :bordered="false"
+                    data-relocating-tag="true"
+                    >{{ t('relocatingTag') }}</NTag
+                  >
+                </div>
                 <div class="mobile-transfer-progress">
                   <NProgress
                     :percentage="(progressFraction(row.percentDone) ?? 0) * 100"
@@ -544,12 +611,7 @@ function collapseOnListBlank(event: MouseEvent) {
       trigger="manual"
       :x="context?.x"
       :y="context?.y"
-      :options="[
-        { key: 'start', label: t('start') },
-        { key: 'stop', label: t('stop') },
-        ...menu,
-        { key: 'remove', label: t('remove') },
-      ]"
+      :options="contextOptions"
       @clickoutside="context = null"
       @select="(key) => operate(String(key), [], context?.targets ?? [])"
     />
@@ -566,6 +628,7 @@ function collapseOnListBlank(event: MouseEvent) {
     />
     <ColumnSettingsDialog v-model:show="columns" />
     <AboutDialog v-if="about" @close="about = false" />
+    <RelocationPanel v-if="app.relocationPanelOpen" />
     <NModal
       v-model:show="showResults"
       preset="card"

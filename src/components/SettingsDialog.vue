@@ -14,12 +14,14 @@ import {
   NAlert,
   NColorPicker,
   NTimePicker,
+  NTag,
   useMessage,
 } from 'naive-ui';
 import { useI18n } from 'vue-i18n';
 import DirectoryListInput from './DirectoryListInput.vue';
 import PathInput from './PathInput.vue';
 import { useAppStore } from '../stores/app';
+import { PROJECT_LINKS } from '../project';
 import { languages } from '../i18n';
 import { formControlOverrides, visualProfile, visualTheme } from '../domain/visual-themes';
 import { defaultSettings, errorMessage, formatBytes, uniqueId } from '../domain/torrents';
@@ -74,6 +76,54 @@ const diagnosticText = ref(''),
   portResult = ref<string>(),
   blockResult = ref<string>(),
   spaceResult = ref<string>();
+const helperDraft = reactive({
+  enabled: app.helperStatus?.enabled ?? true,
+  limit_mbps: app.helperStatus?.limit_mbps ?? 0,
+  delete_source_default: app.helperStatus?.delete_source_default ?? true,
+});
+const helperSaving = ref(false),
+  helperSettingsError = ref('');
+const helperEditable = computed(
+  () => app.helperState === 'ready' || app.helperState === 'disabled',
+);
+const helperVersionText = computed(() => {
+  const version = app.helperStatus?.version || app.helperHealth?.version;
+  const api = app.helperStatus?.api ?? app.helperHealth?.api;
+  if (!version && api === undefined) return '—';
+  return `${version || '—'}${Number.isFinite(api) ? ` (API v${api})` : ''}`;
+});
+function syncHelperDraft() {
+  if (!app.helperStatus) return;
+  helperDraft.enabled = app.helperStatus.enabled;
+  helperDraft.limit_mbps = app.helperStatus.limit_mbps;
+  helperDraft.delete_source_default = app.helperStatus.delete_source_default;
+}
+watch(() => app.helperStatus, syncHelperDraft, { immediate: true });
+async function saveHelperSettings() {
+  if (helperSaving.value) return;
+  helperSaving.value = true;
+  helperSettingsError.value = '';
+  try {
+    await app.updateHelperSettings({
+      enabled: helperDraft.enabled,
+      limit_mbps: Number.isFinite(helperDraft.limit_mbps)
+        ? Math.max(0, Math.min(10000, Math.round(helperDraft.limit_mbps)))
+        : 0,
+      delete_source_default: helperDraft.delete_source_default,
+    });
+    syncHelperDraft();
+    message.success(t('success'));
+  } catch (e) {
+    syncHelperDraft();
+    helperSettingsError.value = errorMessage(e);
+  } finally {
+    helperSaving.value = false;
+  }
+}
+function openRelocationPanel() {
+  emit('close');
+  app.setRelocationPanelOpen(true);
+}
 const path = ref(String(app.session?.['download-dir'] ?? ''));
 const initialDaemon = reactive<Record<string, any>>(JSON.parse(JSON.stringify(app.session ?? {}))),
   daemonDraft = reactive<Record<string, any>>({});
@@ -623,6 +673,142 @@ async function external(kind: 'trackers' | 'release') {
             /><NButton type="primary" :loading="busy" @click="saveFolders">{{ t('save') }}</NButton>
           </div>
           <div v-if="group === 'extra'" class="form-stack">
+            <section class="settings-subsection helper-settings" data-testid="helper-settings">
+              <h3>{{ t('helperTitle') }}</h3>
+              <dl class="helper-facts">
+                <div>
+                  <dt>{{ t('helperStatusLabel') }}</dt>
+                  <dd data-testid="helper-state">
+                    <NTag
+                      size="small"
+                      :bordered="false"
+                      :type="
+                        app.helperState === 'ready'
+                          ? 'success'
+                          : app.helperState === 'disabled'
+                            ? 'warning'
+                            : app.helperState === 'absent'
+                              ? 'default'
+                              : 'error'
+                      "
+                      >{{ t(`helperState_${app.helperState}`) }}</NTag
+                    >
+                  </dd>
+                </div>
+                <div v-if="app.helperStatus || app.helperHealth">
+                  <dt>{{ t('helperVersionLabel') }}</dt>
+                  <dd data-testid="helper-version">{{ helperVersionText }}</dd>
+                </div>
+                <div v-if="app.helperStatus">
+                  <dt>{{ t('helperActiveJobs') }}</dt>
+                  <dd data-testid="helper-active-jobs">{{ app.helperStatus.active_jobs }}</dd>
+                </div>
+              </dl>
+              <template v-if="helperEditable">
+                <div v-if="app.helperStatus?.roots?.length" class="helper-roots">
+                  <strong>{{ t('helperRoots') }}</strong>
+                  <div
+                    v-for="root in app.helperStatus.roots"
+                    :key="root.path"
+                    class="helper-root-row"
+                    :data-root-status="root.status"
+                  >
+                    <div class="helper-root-head">
+                      <code class="mono">{{ root.path }}</code>
+                      <NTag
+                        size="small"
+                        :bordered="false"
+                        :type="root.status === 'ok' ? 'success' : 'warning'"
+                        >{{ t(`helperRoot_${root.status}`) }}</NTag
+                      >
+                    </div>
+                    <small v-if="root.status === 'missing'" class="helper-root-hint">
+                      {{ t('helperRootHint_missing') }}
+                    </small>
+                    <small v-else-if="root.status === 'denied'" class="helper-root-hint">
+                      {{ t('helperRootHint_denied') }}
+                    </small>
+                  </div>
+                </div>
+                <NAlert
+                  v-if="helperSettingsError"
+                  type="error"
+                  closable
+                  data-testid="helper-settings-error"
+                  @close="helperSettingsError = ''"
+                  >{{ helperSettingsError }}</NAlert
+                >
+                <div class="form-stack helper-controls">
+                  <NCheckbox v-model:checked="helperDraft.enabled" :disabled="helperSaving">{{
+                    t('helperEnabled')
+                  }}</NCheckbox>
+                  <label class="settings-preference-row" data-testid="helper-limit-field"
+                    >{{ t('helperLimitMbps')
+                    }}<NInputNumber
+                      v-model:value="helperDraft.limit_mbps"
+                      :min="0"
+                      :max="10000"
+                      :precision="0"
+                      :disabled="helperSaving"
+                      :input-props="{ 'aria-label': t('helperLimitMbps') }"
+                  /></label>
+                  <NCheckbox
+                    v-model:checked="helperDraft.delete_source_default"
+                    :disabled="helperSaving"
+                    >{{ t('helperDeleteSourceDefault') }}</NCheckbox
+                  >
+                  <div class="button-row">
+                    <NButton
+                      type="primary"
+                      :loading="helperSaving"
+                      data-testid="helper-save-settings"
+                      @click="saveHelperSettings"
+                      >{{ t('helperSaveSettings') }}</NButton
+                    >
+                    <NButton data-testid="helper-view-jobs" @click="openRelocationPanel">{{
+                      t('helperViewJobs')
+                    }}</NButton>
+                  </div>
+                </div>
+              </template>
+              <template v-else>
+                <p v-if="app.helperState === 'absent'" class="muted">{{ t('helperAbsentHint') }}</p>
+                <NAlert
+                  v-else-if="app.helperState === 'incompatible'"
+                  type="warning"
+                  :bordered="false"
+                >
+                  {{ t('helperIncompatibleHint') }}
+                </NAlert>
+                <NAlert
+                  v-else-if="app.helperState === 'unauthorized'"
+                  type="error"
+                  :bordered="false"
+                >
+                  {{ t('helperUnauthorizedHint') }}
+                </NAlert>
+                <NAlert v-else-if="app.helperState === 'offline'" type="warning" :bordered="false">
+                  {{ t('helperOfflineHint') }}
+                </NAlert>
+                <div class="button-row">
+                  <NButton
+                    tag="a"
+                    :href="PROJECT_LINKS.helperGuide"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    secondary
+                    data-testid="helper-install-guide"
+                    >{{ t('helperInstallGuide') }}</NButton
+                  >
+                  <NButton
+                    v-if="app.showRelocationEntry"
+                    data-testid="helper-view-jobs"
+                    @click="openRelocationPanel"
+                    >{{ t('helperViewJobs') }}</NButton
+                  >
+                </div>
+              </template>
+            </section>
             <h3>{{ t('manualServices') }}</h3>
             <p>{{ t('manualOnly') }}</p>
             <label
