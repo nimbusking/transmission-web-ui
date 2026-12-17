@@ -17,6 +17,8 @@ Releases contain complete static HTML, JavaScript, and CSS. Deployment requires 
 
 [Download releases](https://github.com/nimbusking/transmission-web-ui/releases) · [Report an issue](https://github.com/nimbusking/transmission-web-ui/issues) · [Project blog](https://nimbusk.cc)
 
+Version 2.2.1 adds `twui-helper`, an optional Synology DSM package for background relocation: changing a save location across volumes or to a USB drive copies files in the background, so Transmission and the web page no longer freeze. See [Synology background relocation package](#helper-install).
+
 Version 2.1.0 adds local browser diagnostics, manual JSON export, and scoped offline failure replay. See the [collection, storage, and replay guide](docs/diagnostics.md) (Chinese). No logging server is required. A [user troubleshooting checklist](docs/diagnostics-self-check.md) (Chinese) covers self-checks and issue reporting.
 
 ## Contents
@@ -25,29 +27,40 @@ Version 2.1.0 adds local browser diagnostics, manual JSON export, and scoped off
 - [Interface preview](#screenshots)
 - [Supported versions and environments](#compatibility)
 - [Installation and upgrades](#installation)
+  - [Synology background relocation package twui-helper (optional)](#helper-install)
 - [User manual](#usage)
 - [Frontend architecture](#architecture)
 - [Local development and builds](#development)
 - [Troubleshooting](#faq)
+- [Release milestones](#milestones)
 - [Documentation and license](#docs)
 
 <a id="features"></a>
 
 ## Features
 
-| Area                     | Capabilities                                                                                                                                              |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Torrent management       | Add torrent files, URLs, and magnet links; start, pause, remove, verify, move, and manage queues                                                          |
-| Background cross-volume relocation (optional DSM package) | Pair with the optional `twui-helper` Synology DSM package to copy and switch torrents across volumes/USB in the background without blocking Transmission; see [the helper guide](docs/helper.md) (Chinese) |
-| Browsing                 | Status, directory, and label filters; multi-keyword name search; sorting, pagination, virtual tables, and configurable columns                            |
-| Details                  | Overview, files, Trackers, Peers, piece completion canvas, and live task state                                                                            |
-| Files                    | Search, sort, paginate, filter paths, and set wanted/skipped files and priorities                                                                         |
-| Trackers                 | Add, edit, remove, and bulk-replace URLs with version-aware group support                                                                                 |
-| Existing-data matching   | Locate and verify existing files for paused torrents with complete metadata; logs and explicit recovery after interruption                                |
-| Settings and data        | Transmission settings, directory dictionary, user labels, selective configuration exchange, and legacy migration                                          |
-| Appearance and languages | Workbench / Console / Studio / Focus layouts; Modern / Metro / Material / Cupertino skins; light/dark modes; Chinese, English, and legacy locale fallback |
-| Connection status        | Automatic/manual refresh, stale-state indicators, global transfer speeds, and free space on the default download filesystem                               |
-| Deployment               | Offline static packages, Synology integration, Docker support, backups, version switching, and restore                                                    |
+**Since** is the first public release that includes the feature. Versions that were never published separately are folded into the next public release; see [Release milestones](#milestones).
+
+| Area                                                      | Capabilities                                                                                                                                                                                                                  | Since |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| Torrent management                                        | Add torrent files, URLs, and magnet links; start, pause, remove, verify, move, and manage queues                                                                                                                              | 2.0.0 |
+| Browsing                                                  | Status, directory, and label filters; multi-keyword name search; sorting, pagination, virtual tables, and configurable columns                                                                                                | 2.0.0 |
+| Details                                                   | Overview, files, Trackers, Peers, piece completion canvas, and live task state                                                                                                                                                | 2.0.0 |
+| Files                                                     | Search, sort, paginate, filter paths, and set wanted/skipped files and priorities                                                                                                                                             | 2.0.0 |
+| Trackers                                                  | Add, edit, remove, and bulk-replace URLs with version-aware group support                                                                                                                                                     | 2.0.0 |
+| Existing-data matching                                    | Locate and verify existing files for paused torrents with complete metadata; logs and explicit recovery after interruption                                                                                                    | 2.0.0 |
+| Settings and data                                         | Transmission settings, directory dictionary, user labels, selective configuration exchange, and legacy migration                                                                                                              | 2.0.0 |
+| Appearance and languages                                  | Workbench / Console / Studio / Focus layouts; Modern / Metro / Material / Cupertino skins; light/dark modes; Chinese, English, and legacy locale fallback                                                                     | 2.0.0 |
+| Connection status                                         | Automatic/manual refresh, stale-state indicators, global transfer speeds, and free space on the default download filesystem                                                                                                   | 2.0.0 |
+| Deployment                                                | Offline static packages, Synology integration, Docker support, backups, version switching, and restore                                                                                                                        | 2.0.0 |
+| In-page login                                             | With the Synology login entry, sign in on the page with Transmission credentials; the original RPC moves to port 9093                                                                                                         | 2.0.0 |
+| Login refresh recovery                                    | Reloading a signed-in page restores the workspace directly and re-authenticates in the background                                                                                                                             | 2.1.3 |
+| Local diagnostics and offline replay                      | Local browser recording, manual export of logs and failure fragments, scoped offline replay; no logging server needed                                                                                                         | 2.1.3 |
+| Status categories                                         | Errors and warnings shown separately, paused as its own category (six mutually exclusive categories since 2.1.6; verifying torrents grouped under Verifying since 2.1.7)                                                      | 2.1.3 |
+| Restart-free upgrades                                     | Upgrading or restoring the UI on an attached Synology setup does not restart Transmission                                                                                                                                     | 2.1.3 |
+| Download queue counts                                     | The Downloading entry shows total, downloading, and queued counts                                                                                                                                                             | 2.1.6 |
+| Searchable directory picker                               | Directory fields in Add, Change location, and Settings search the server default, the directory dictionary, and existing transfer directories; manual entry still works                                                       | 2.2.1 |
+| Background cross-volume relocation (optional DSM package) | With `twui-helper`, copy and switch torrents across volumes or to USB drives in the background without blocking Transmission; a relocation panel shows progress, keeps problems until acknowledged, and pages through history | 2.2.1 |
 
 <a id="screenshots"></a>
 
@@ -97,13 +110,13 @@ Use the sun/moon button in the bottom-left corner to switch color modes. This sc
 
 **Supports Transmission 3.00, 4.0.x, 4.1.4, and 4.1.5.** Real-daemon regression records cover 3.00, 4.0.0, 4.0.6, 4.1.4, and 4.1.5. Available controls adapt to the server version and returned fields.
 
-| Environment                                | Deployment method                                                                                |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Environment                                        | Deployment method                                                                                |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | SynoCommunity Transmission **4.1.4-32 / 4.1.5-33** | Integrated detection, backup, installation, and verification; deployed on the local Synology NAS |
-| Standalone Docker container                | Integrated installer or manual resource mount and environment variable                           |
-| Docker Compose / Container Manager project | Add the mount and environment variable to the existing project                                   |
-| Linux / other Transmission installations   | Install static resources and configure the service's supported Web root setting                  |
-| Browsers                                   | Modern browsers supporting ES2022; Chromium, Firefox, and WebKit test entry points are available |
+| Standalone Docker container                        | Integrated installer or manual resource mount and environment variable                           |
+| Docker Compose / Container Manager project         | Add the mount and environment variable to the existing project                                   |
+| Linux / other Transmission installations           | Install static resources and configure the service's supported Web root setting                  |
+| Browsers                                           | Modern browsers supporting ES2022; Chromium, Firefox, and WebKit test entry points are available |
 
 Transmission 3.00 uses legacy Tracker editing; 4.x supports grouped `trackerList` updates. UI compatibility and automatic installer support are separate: other package revisions require checking their service configuration rather than reusing the SynoCommunity 4.1.4-32 / 4.1.5-33 adapter unchanged.
 
@@ -131,9 +144,59 @@ Use the **Release attachment**, which embeds the complete offline package. The s
 
 **Synology login page and helper route:** Starting with `2.0.0-installer.5`, the default `--login-page auto` uses DSM's system nginx for supported SynoCommunity 4.1.4-32 / 4.1.5-33 installations originally using port 9091 with authentication enabled. The browser entry stays on 9091 and RPC moves to 9093; existing credentials are retained. Starting with `2.2.1`, the login entry template upgrades to v2 (adding the same-origin `/transmission/helper/` route); re-running the installer upgrades existing v1 entries automatically and rolls back to v1 on failure. Docker does not receive this login proxy automatically. See the [integrated installer guide](docs/integrated-installer.md) for details (Chinese).
 
-**Optional DSM background relocation package (SPK):** Starting with `2.2.1`, GitHub Releases also include `twui-helper-1.0.0-0002-x86_64.spk` and its `.sha256` checksum (DSM 7.0+ x86_64 with the integrated login entry only). To move large torrents across volumes or to USB drives without freezing Transmission, upgrade the integrated installer to 2.2.1 first, then install the SPK manually in Package Center and grant shared folder permissions; see [the helper guide](docs/helper.md) (Chinese).
+**Optional DSM background relocation package (SPK):** Starting with 2.2.1, GitHub Releases also include `twui-helper-1.0.0-0002-x86_64.spk`. The integrated installer does not install it; see the next section.
 
-### 2. Manual Docker / Compose integration
+<a id="helper-install"></a>
+
+### 2. Synology background relocation package twui-helper (optional, 2.2.1+)
+
+**Why you need it:** When Transmission's own "change location + move files" crosses volumes or targets a USB drive, Transmission copies all the data internally in one go. The whole daemon stops responding and the web page is unusable, possibly for minutes with large files. `twui-helper` is a separate DSM package: the web page only starts relocations and shows progress, and the package copies, verifies, switches the location, and deletes the source in the background. On a DS923+, Transmission's slowest response while relocating 1 GiB to a USB NTFS drive was 39 ms; a native move of 5 GiB to the same drive froze Transmission for 54 seconds.
+
+**Scope:**
+
+- Synology DSM 7.0 or later, **x86_64 only** (verified on DS923+ / DSM 7.4.1).
+- Requires the **Synology login entry** set up by the integrated installer above, using the v2 template from 2.2.1 onward. Docker, XDG-only attachment, and non-Synology Linux are not supported.
+- Optional: without it, the page shows "not installed" and Change location keeps using Transmission's native move.
+
+**Installation:**
+
+1. **Upgrade the integrated installer to 2.2.1 or later** (previous section). A v1 login entry is upgraded to v2 in the same run and rolled back automatically on failure; an existing v2 entry needs no Transmission restart.
+2. Download `twui-helper-1.0.0-0002-x86_64.spk` and its `.sha256` from [Releases](https://github.com/nimbusking/transmission-web-ui/releases) and verify:
+
+   ```sh
+   sha256sum -c twui-helper-1.0.0-0002-x86_64.spk.sha256
+   ```
+
+3. Open DSM **Package Center → Manual Install** and upload the `.spk`. It is an unsigned third-party package; DSM shows a warning, so confirm after checking the SHA256.
+4. Fill in the wizard:
+
+   | Field                   | Notes                                                                                                                                                                          |
+   | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+   | RPC URL                 | Keep the default `http://127.0.0.1:9093/transmission/rpc` (Transmission's local RPC address in login-entry mode)                                                               |
+   | RPC username / password | The same credentials you use to sign in to the Web UI; the password is stored only in the package's private 600-mode config                                                    |
+   | Authorized roots        | **Required.** Top-level directories relocation may read and write: absolute paths, comma-separated, e.g. `/volume1/video,/volumeUSB1/usbshare1-2`; subdirectories are included |
+
+5. **Grant shared folder permissions** (required): the package runs as the internal system user `twui-helper` and has no shared folder access by default. For every source or target shared folder (including `usbshare*` for USB drives), open **Control Panel → Shared Folder → Edit → Permissions**, switch the top-left dropdown to **System internal user**, give `twui-helper` **Read/Write**, and save. Also make sure the Transmission service user (usually `sc-transmission`) can read and write the target folder.
+6. In the Web UI, open **Settings → Extra settings → Background relocation** and confirm the service is ready and every authorized root shows OK. "Permission denied" means step 5 is incomplete; "missing" means a typo or an unmounted USB drive.
+
+**Maintenance:**
+
+- **Add an authorized root:** grant the shared folder as in step 5, then update the list over SSH and restart the package. `wizard_roots` replaces the whole list, so include the existing roots:
+
+  ```sh
+  sudo -u twui-helper env wizard_roots='/volume1/video,/volumeUSB1/usbshare1-2,/volume1/music' \
+    /var/packages/twui-helper/target/bin/twui-helper \
+    -upgrade-config /var/packages/twui-helper/var/config.json
+  sudo synopkg restart twui-helper
+  ```
+
+- **Upgrade:** manually install an SPK with a higher build number in Package Center; leaving every wizard field empty keeps the configuration, runtime settings, relocation records, and shared folder permissions.
+- **Uninstall:** make sure the relocation panel shows nothing in progress, then uninstall in Package Center. Uninstalling removes only the package's own config and records; files in shared folders are never touched.
+- **Runtime settings** (changed in the web page): enable switch, copy speed limit (MiB/s, 0 = unlimited, applies to running jobs immediately), and whether to delete the source by default.
+
+Authorization rules, preflight reason codes, job phases, problem handling, log locations, and troubleshooting are in the [helper guide](docs/helper.md) (Chinese); architecture, interaction with Transmission and the Web UI, and implementation details are in the [twui-helper technical guide](helper/README.md) (Chinese).
+
+### 3. Manual Docker / Compose integration
 
 Install the static package into a dedicated persistent host directory using the next section. Merge the following into your **existing Transmission service**; this is not a complete Compose file:
 
@@ -150,7 +213,7 @@ Replace the host path with your installation directory. Preserve your image, con
 
 Mount the managed parent directory, not just `current`, so symlink switches remain visible inside the container. Container Manager / Docker graphical settings can use the same mount and environment variable. Update Compose/Swarm-managed containers through their original orchestration configuration rather than automatic container recreation by the installer.
 
-### 3. Linux / generic offline installation
+### 4. Linux / generic offline installation
 
 Download `install.sh`, `transmission-web-ui-<version>.tar.gz`, and its `.sha256` from the same release. This example uses UI version 2.0.0; substitute the actual attachment version:
 
@@ -169,7 +232,7 @@ TRANSMISSION_WEB_HOME=/your/persistent/path/transmission-web-ui/current
 
 Restart Transmission using its normal service manager and open `http://<host>:<web-port>/transmission/web/`. The standalone `install.sh` manages resources only; it does not configure or restart the service. For SynoCommunity packages, prefer integrated installation; see [Synology deployment](docs/synology.md) for XDG integration details.
 
-### 4. Upgrade, rollback, and restore
+### 5. Upgrade, rollback, and restore
 
 - **Integrated upgrade:** Download and run the new single-file release installer. Keep its backup directory; managed login resources are upgraded together.
 - **Integrated restore:** Use the exact backup directory printed by the installer:
@@ -187,7 +250,7 @@ Restart Transmission using its normal service manager and open `http://<host>:<w
 
 Refresh the browser after switching versions. Restoring static resources does not undo torrent operations or server setting changes. Export browser preferences and labels separately through the UI. Restore the original Web integration before uninstalling; see [deployment details](docs/deployment.md).
 
-### 5. Reverse proxy and runtime configuration
+### 6. Reverse proxy and runtime configuration
 
 UI and RPC must share an origin. The default `app-config.json` uses `rpcUrl: "../rpc"`: `/transmission/web/` resolves to `/transmission/rpc`, while `/nas/transmission/web/` resolves to `/nas/transmission/rpc`.
 
@@ -236,6 +299,8 @@ Edit Tracker URLs in the Tracker tab. Transmission 4.x supports groups; 3.00 use
 
 Select one or more transfers and choose **Change location**. As in **Add transfer**, click **Download directory** to choose from the server default, the directory dictionary, and existing transfer directories. Type to filter the list or enter a new server path. Files move only if you check **Move files to the new directory** and confirm.
 
+Without `twui-helper`, a move across volumes or to a USB drive is done by Transmission itself and the whole daemon stops responding meanwhile, so move a few torrents at a time. Since 2.2.1 the page protects such native moves: it submits one torrent at a time, stops sending the rest as soon as one result is unknown, and reports each torrent as confirmed, unknown, or not sent. Synology users can install the [background relocation package](#helper-install); see "Background relocation" below.
+
 To associate existing files, use **Find existing data**.
 
 1. Pause torrents, wait for complete metadata, and prepare candidate server paths.
@@ -262,6 +327,25 @@ Preferences and labels live in browser IndexedDB, scoped by RPC address. Export 
 Layout, skin, and light/dark mode independently control structure, visual styling, and color mode. Column settings control visibility, width, and order. Narrow screens use responsive torrent views.
 
 Automatic refresh defaults to five seconds and can be adjusted or disabled; use manual refresh when disabled. Status-bar speeds are global daemon statistics, independent of list filters. Free space belongs to the default download directory's filesystem, not the sum of all disks. Connection failures keep cached data with a stale indicator; verify task state after reconnecting.
+
+### 8. Background relocation (Synology twui-helper)
+
+After installing and authorizing the [background relocation package](#helper-install):
+
+1. Check torrents, choose **Change location**, pick the target directory, and check **Move files to the new directory**.
+2. The dialog runs a read-only preflight and splits torrents into three groups: **Background relocation** (crosses filesystems; done by the package), **Same-volume move** (same filesystem; Transmission renames instantly), and **Unsupported** (reason shown, skipped by default; you can fall back to a native move, with a warning that Transmission will not respond meanwhile).
+3. Optionally check **Full verify after switching** and **Delete source when done**, then confirm; the relocation panel opens. Closing the page does not stop background relocation.
+
+How the package works: it copies to a temporary `.twui-partial` file in the target directory, reads the whole copy back to compare SHA-256, publishes it under the real name, points Transmission at the new directory (without moving files), and finally deletes the source. New files inherit the target directory's Synology ACL. Torrents being relocated are locked against remove, rename, verify, and another location change.
+
+Open the **relocation panel** from the toolbar **Background relocation** button or the status bar badge:
+
+- **In progress:** progress, speed, and time remaining; jobs can be cancelled while queued, in preflight, or copying.
+- **Needs attention:** failed, needs-review, or leftover-source jobs with the reason and the paths to handle by hand; click **Got it** when done.
+- **Recently finished:** batches finished in the last 24 hours, one folded row per batch. **History** shows 20 batches per page with **Load more**; **Clear finished** deletes finished records but keeps unacknowledged problems.
+- The service keeps at most 30 days / 200 finished jobs; unacknowledged problems are never pruned. The status bar badge appears only while jobs run, when problems wait, or briefly after a batch finishes; when idle it is hidden and the page does not poll the service.
+
+External NTFS drives cannot keep file modification times. The job still shows as done with a note; data was already checked with SHA-256, so nothing needs doing.
 
 <a id="architecture"></a>
 
@@ -338,16 +422,85 @@ For the development-only [old/new UI comparison environment](docs/local-comparis
 
 ## Troubleshooting
 
-| Symptom                                      | What to check                                                                                               |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Old page or failed assets after upgrade      | Refresh and check proxy caching; verify the service uses `current` and the container mounts its parent      |
-| Page loads but RPC fails                     | Same-origin RPC path, credentials, proxy POST forwarding, and session headers; 409 is part of the handshake |
-| Browser credential prompt appears first      | Expected when the daemon protects HTML; in-page login needs the integrated entry or a same-origin proxy     |
-| Action buttons are disabled                  | Connection, busy state, and checked boxes; a highlighted detail row is not a batch selection                |
-| Settings were not applied after closing      | Server drafts require Save server parameters; only UI preferences save immediately                          |
-| Labels/preferences disappear on a new domain | Browser storage is scoped by origin and RPC address; export at the old entry and import at the new one      |
-| Invalid directory or permission failure      | Use daemon-accessible paths and check service-user permissions and container volume mappings                |
-| Installer rejects the environment            | Read its reason; use original orchestration for managed containers or follow manual deployment              |
+| Symptom                                                        | What to check                                                                                                                                                       |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Old page or failed assets after upgrade                        | Refresh and check proxy caching; verify the service uses `current` and the container mounts its parent                                                              |
+| Page loads but RPC fails                                       | Same-origin RPC path, credentials, proxy POST forwarding, and session headers; 409 is part of the handshake                                                         |
+| Browser credential prompt appears first                        | Expected when the daemon protects HTML; in-page login needs the integrated entry or a same-origin proxy                                                             |
+| Action buttons are disabled                                    | Connection, busy state, and checked boxes; a highlighted detail row is not a batch selection                                                                        |
+| Settings were not applied after closing                        | Server drafts require Save server parameters; only UI preferences save immediately                                                                                  |
+| Labels/preferences disappear on a new domain                   | Browser storage is scoped by origin and RPC address; export at the old entry and import at the new one                                                              |
+| Invalid directory or permission failure                        | Use daemon-accessible paths and check service-user permissions and container volume mappings                                                                        |
+| Installer rejects the environment                              | Read its reason; use original orchestration for managed containers or follow manual deployment                                                                      |
+| Transmission freezes after Change location, page will not load | A native move across volumes or to USB blocks Transmission until the copy finishes; Synology users can install the [background relocation package](#helper-install) |
+| Background relocation shows "not installed" or "offline"       | Check the SPK is installed and running and the login entry is v2 (rerun the 2.2.1 installer); Docker and non-Synology setups are unsupported                        |
+| An authorized root shows "permission denied"                   | In the shared folder's permissions, give the internal system user `twui-helper` Read/Write                                                                          |
+| The relocation panel lists jobs under "Needs attention"        | Check and clean up the listed paths in File Station, then click **Got it**                                                                                          |
+
+<a id="milestones"></a>
+
+## Release milestones
+
+Public releases only. Versions never published separately (2.1.0–2.1.2, 2.1.9, 2.2.0) are folded into the next public release; version 2.1.4 was skipped.
+
+### 2.2.1 (upcoming): Synology background relocation
+
+**New**
+
+- Optional DSM package `twui-helper` 1.0.0 (SPK build `1.0.0-0002`, x86_64, API v1): relocates across volumes or to USB drives in the background with SHA-256 read-back verification, location switch, and source deletion, without blocking Transmission; unfinished jobs resume after a package restart. See [Synology background relocation package](#helper-install).
+- Change location dialog: preflight splits torrents into background relocation, same-volume move, and unsupported; optional full verify after switching and source deletion.
+- Relocation panel: in progress / needs attention / recently finished / history, with cancel, acknowledge, and clear finished; 30 days / 200 jobs retention; entry points appear only when needed and nothing polls when idle.
+- Torrents being relocated cannot be removed, moved, renamed, verified, or matched.
+- Native move protection without the package: one torrent at a time, stop on the first unknown result, report confirmed / unknown / not sent.
+- Searchable directory picker (from 2.1.9): directory fields in Add, Change location, and Settings search the server default, the directory dictionary, and existing transfer directories; existing-data matching can append candidates from a dropdown.
+- Integrated installer login entry template v2 adds the same-origin `/transmission/helper/` route; v1 upgrades automatically and rolls back on failure.
+
+**Fixed after NAS acceptance (relative to the unpublished 2.2.0 acceptance build)**
+
+- Transmission froze for about 7 seconds when relocating to an external USB NTFS drive: the package now flushes and drops the cache every 32 MiB; the slowest response measured was 39 ms.
+- Relocated files lost their Synology ACL (switched to Linux permission mode): target file permissions are no longer changed, so the target directory's ACL is inherited.
+- When an NTFS drive cannot keep modification times, a localized note is shown and the job stays done.
+
+**Validation:** full regression 28/28; DS923+ acceptance (installer v1→v2, SPK install and upgrade, authorization, relocation both ways, cancel, resume after stopping the package mid-copy, `accept:nas` 17/17). See the [2.2.1 release notes](docs/release-2.2.1.md) and [NAS acceptance record](docs/validation-evidence/2.2.1/nas-acceptance.md) (Chinese).
+
+### 2.1.8 (2026-12-13): Transmission 4.1.5 support
+
+- The integrated installer supports SynoCommunity Transmission 4.1.5-33 alongside 4.1.4-32; after the package upgrade from 4.1.4-32 to 4.1.5-33, attached setups keep restart-free UI updates.
+- Transmission 4.1.5 has no RPC changes; no UI code changed.
+- Validation: real-daemon regression on five Transmission versions, Synology replica simulation, DS923+ acceptance; new unified regression entry point and read-only NAS acceptance script.
+
+### 2.1.7 (2026-11-30): verification status first
+
+- Fixed paused torrents with errors staying under Errors while re-verifying: torrents waiting for or running verification now go under Verifying, and sidebar counts match the list.
+- During verification the row still shows the previous error or Tracker warning; afterwards the torrent is recategorized by its new state.
+
+### 2.1.6 (2026-11-21): download queue and status categories
+
+- The Downloading entry shows total, downloading, and queued counts with icons; clicking it lists downloading and queued torrents.
+- Statistics separate cumulative and current-session values, each with its own icon.
+- Fixed torrents appearing in several sidebar categories: paused, error, warning, verifying, downloading, and seeding are mutually exclusive; a paused torrent with an error or warning is listed only under Paused.
+- Fixed the active count: only torrents downloading or seeding with an actual transfer rate are counted.
+
+### 2.1.5 (2026-11-18): duplicate torrents ignored silently
+
+- Duplicate torrents are skipped without a prompt when adding; the rest are added normally.
+- README gains bilingual interface screenshots.
+
+### 2.1.3 (2026-11-17): local diagnostics and login recovery
+
+- Local diagnostics (from 2.1.0): local browser recording, manual export of logs and failure fragments, scoped offline replay; no logging server. See the [diagnostics guide](docs/diagnostics.md) (Chinese).
+- Login refresh recovery (2.1.1–2.1.3): reloading after sign-in no longer returns to the start page or flashes the login form; an existing session restores the workspace directly and re-authenticates in the background.
+- Unified torrent status: errors and warnings separated, paused shown on its own, consistent icons and progress colors.
+- UI-only upgrades and restores on attached Synology setups no longer restart Transmission.
+- One-step NAS packaging script (`npm run package:nas`) tests, builds, and produces the offline installer with checksums.
+
+### 2.0.0 (2026-11-16): full rebuild
+
+- Rewritten with Vue 3, TypeScript, Naive UI, and Pinia, shipped as a static package with no runtime dependencies.
+- Torrent management, browsing, details, files, Trackers, existing-data matching, server settings, directory dictionary, user labels, configuration exchange, and legacy migration.
+- Four layouts, four skins, light/dark modes, Chinese and English.
+- Integrated Synology installer (SynoCommunity 4.1.4-32, XDG attachment and login entry), Docker integration, standalone offline installation, backup, and restore.
+- Compatible with Transmission 3.00, 4.0.x, and 4.1.4.
 
 <a id="docs"></a>
 
@@ -358,8 +511,9 @@ Detailed references below are currently maintained in Chinese. This English READ
 - [Deployment, upgrades, uninstall, and reverse proxy](docs/deployment.md)
 - [Integrated installer options and restore](docs/integrated-installer.md)
 - [Synology packages and containers](docs/synology.md)
-- [Synology helper service and background relocation](docs/helper.md)
-- [Release 2.2.1 notes](docs/release-2.2.1.md)
+- [Synology helper service and background relocation](docs/helper.md) · [twui-helper technical guide](helper/README.md)
+- Release notes: [2.2.1](docs/release-2.2.1.md) · [2.1.3](docs/release-2.1.3.md) · [2.1.2](docs/release-2.1.2.md) · [2.1.1](docs/release-2.1.1.md) · [2.1.0](docs/release-2.1.0.md); full history in [Release milestones](#milestones)
+- [Local diagnostics and replay](docs/diagnostics.md) · [User troubleshooting checklist](docs/diagnostics-self-check.md)
 - [Migration and storage semantics](docs/migration.md)
 - [Architecture](docs/architecture.md) · [Theme design](docs/theme-design.md)
 - [Testing and reproduction](docs/validation.md) · [Validation evidence](docs/validation-evidence/README.md)

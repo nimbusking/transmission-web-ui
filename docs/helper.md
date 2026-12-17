@@ -1,5 +1,7 @@
 # 群晖旁路服务与后台迁移（twui-helper）
 
+> 架构、API、与 Transmission 和 Web UI 的交互、作业状态机与打包等技术细节见 [twui-helper 技术说明](../helper/README.md)。
+
 本文面向群晖 DSM 管理员与用户，介绍可选伴随套件 **`twui-helper`** 的原理、安装、共享文件夹授权、日常使用、升级卸载、安全边界、故障排查及 NAS 实机验收清单。
 
 ## 目录
