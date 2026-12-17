@@ -300,7 +300,10 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
   sudo tail -n 100 /var/packages/twui-helper/var/twui-helper.log
   ```
 
-  日志文件超过 10 MiB 时会在启动时自动轮换为 `twui-helper.log.1`。
+  日志达到 10 MiB 时由服务自动轮转为 `twui-helper.log.1`，不需要重启套件；只保留这一份旧日志，两份合计约 20 MiB（构建 `1.0.0-0003` 起；之前的构建只在套件启动时检查）。
+
+- **崩溃输出**：Go 运行时崩溃等无法写入正常日志的输出保存在 `/var/packages/twui-helper/var/twui-helper.stderr.log`（启动时超过 1 MiB 轮转为 `.1`）。套件启动失败时，本次启动新产生的部分会附在主日志末尾，在“查看日志”里就能看到。
+- **单个作业的完整记录**：`/var/packages/twui-helper/var/jobs/` 下每个作业一个 JSON 文件，包含事件时间线（最近 200 条）、警告、错误和需要手动处理的路径，与迁移面板的“详情与事件”一致。
 
 ### 常见问题处理
 

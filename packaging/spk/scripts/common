@@ -6,6 +6,7 @@ BIN="$PKGDEST/bin/twui-helper"
 CONFIG="$PKGVAR/config.json"
 PIDFILE="$PKGVAR/twui-helper.pid"
 LOGFILE="$PKGVAR/twui-helper.log"
+STDERRFILE="$PKGVAR/twui-helper.stderr.log"
 HEALTH_URL="${TWUI_HEALTH_URL:-http://127.0.0.1:9095/transmission/helper/v1/health}"
 
 is_running() {

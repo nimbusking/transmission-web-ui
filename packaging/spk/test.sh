@@ -7,7 +7,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 PKG="twui-helper"
-VERSION="1.0.0-0002"
+VERSION="1.0.0-0003"
 ARCH="x86_64"
 SPK="$HERE/dist/$PKG-$VERSION-$ARCH.spk"
 SHA_FILE="$SPK.sha256"
@@ -452,15 +452,18 @@ PY
     wait "$rpc_pid" 2>/dev/null || true
 }
 
-# 9. Log rotation when log > 10 MiB
+# 9. Startup log rotation when log > 10 MiB and stderr log > 1 MiB
 test_log_rotation() {
     local health_url="http://127.0.0.1:$TEST_PORT/transmission/helper/v1/health"
-    rm -f "$PKGVAR/twui-helper.log" "$PKGVAR/twui-helper.log.1"
+    rm -f "$PKGVAR/twui-helper.log" "$PKGVAR/twui-helper.log.1" \
+          "$PKGVAR/twui-helper.stderr.log" "$PKGVAR/twui-helper.stderr.log.1"
     python3 -c '
 import sys
 with open(sys.argv[1], "wb") as f:
     f.write(b"x" * 10485761)
-' "$PKGVAR/twui-helper.log"
+with open(sys.argv[2], "wb") as f:
+    f.write(b"e" * 1048577)
+' "$PKGVAR/twui-helper.log" "$PKGVAR/twui-helper.stderr.log"
 
     SYNOPKG_PKGDEST="$PKGDEST" \
     SYNOPKG_PKGVAR="$PKGVAR" \
@@ -471,15 +474,92 @@ with open(sys.argv[1], "wb") as f:
     local rot_size
     rot_size="$(wc -c < "$PKGVAR/twui-helper.log.1" | tr -d '[:space:]')"
     [ "$rot_size" -eq 10485761 ] || { echo "unexpected .1 size: $rot_size" >&2; return 1; }
+    [ -s "$PKGVAR/twui-helper.log" ] || { echo "new log file empty after startup rotation" >&2; return 1; }
+    local new_size
+    new_size="$(wc -c < "$PKGVAR/twui-helper.log" | tr -d '[:space:]')"
+    [ "$new_size" -lt 10485760 ] || { echo "new log unexpectedly large: $new_size" >&2; return 1; }
+
+    [ -f "$PKGVAR/twui-helper.stderr.log.1" ] || { echo "rotated stderr .1 missing" >&2; return 1; }
+    local stderr_rot_size
+    stderr_rot_size="$(wc -c < "$PKGVAR/twui-helper.stderr.log.1" | tr -d '[:space:]')"
+    [ "$stderr_rot_size" -eq 1048577 ] || { echo "unexpected stderr .1 size: $stderr_rot_size" >&2; return 1; }
 
     SYNOPKG_PKGDEST="$PKGDEST" SYNOPKG_PKGVAR="$PKGVAR" \
         sh "$UNPACK/scripts/start-stop-status" stop || return 1
 }
 
-# 10. Port conflict causes start to return 1 and append Chinese explanation to log
+# 10. Runtime log rotation while helper stays running (PID unchanged)
+test_runtime_log_rotation() {
+    local health_url="http://127.0.0.1:$TEST_PORT/transmission/helper/v1/health"
+    rm -f "$PKGVAR/twui-helper.log" "$PKGVAR/twui-helper.log.1"
+
+    SYNOPKG_PKGDEST="$PKGDEST" \
+    SYNOPKG_PKGVAR="$PKGVAR" \
+    TWUI_HEALTH_URL="$health_url" \
+    TWUI_LOG_MAX_BYTES="512" \
+        sh "$UNPACK/scripts/start-stop-status" start || return 1
+
+    local pid_before
+    pid_before="$(cat "$PKGVAR/twui-helper.pid")"
+    [ -n "$pid_before" ] && kill -0 "$pid_before" || { echo "helper not running" >&2; return 1; }
+
+    local i=0
+    local rotated=0
+    while [ "$i" -lt 40 ]; do
+        python3 - "$health_url" <<'PY' || return 1
+import sys, urllib.request
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+with opener.open(sys.argv[1], timeout=3) as resp:
+    assert resp.status == 200, resp.status
+PY
+        if [ -f "$PKGVAR/twui-helper.log.1" ]; then
+            rotated=1
+            break
+        fi
+        i=$((i + 1))
+    done
+
+    if [ "$rotated" -ne 1 ]; then
+        echo "runtime rotation did not produce .1 after $i health requests" >&2
+        SYNOPKG_PKGDEST="$PKGDEST" SYNOPKG_PKGVAR="$PKGVAR" sh "$UNPACK/scripts/start-stop-status" stop || true
+        return 1
+    fi
+
+    [ -s "$PKGVAR/twui-helper.log.1" ] || { echo "runtime .1 is empty" >&2; return 1; }
+    [ -s "$PKGVAR/twui-helper.log" ] || { echo "runtime new log is empty" >&2; return 1; }
+
+    # Confirm same process PID is still running and keeps appending to the new log file.
+    local pid_after size_before size_after
+    pid_after="$(cat "$PKGVAR/twui-helper.pid")"
+    [ "$pid_after" = "$pid_before" ] || { echo "PID changed: $pid_before -> $pid_after" >&2; return 1; }
+    kill -0 "$pid_after" || { echo "helper PID $pid_after exited" >&2; return 1; }
+
+    size_before="$(wc -c < "$PKGVAR/twui-helper.log" | tr -d '[:space:]')"
+    python3 - "$health_url" <<'PY' || return 1
+import sys, urllib.request
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+with opener.open(sys.argv[1], timeout=3) as resp:
+    assert resp.status == 200, resp.status
+PY
+    size_after="$(wc -c < "$PKGVAR/twui-helper.log" | tr -d '[:space:]')"
+    [ "$size_after" -gt "$size_before" ] || {
+        echo "new log did not grow after rotation: before=$size_before after=$size_after" >&2
+        return 1
+    }
+    grep -q "/transmission/helper/v1/health" "$PKGVAR/twui-helper.log" || {
+        echo "new log missing health access line" >&2
+        return 1
+    }
+
+    SYNOPKG_PKGDEST="$PKGDEST" SYNOPKG_PKGVAR="$PKGVAR" \
+        sh "$UNPACK/scripts/start-stop-status" stop || return 1
+}
+
+# 11. Port conflict causes start to return 1, log the bind error, and not leak stale stderr
 test_port_conflict_start_failure() {
     local health_url="http://127.0.0.1:$TEST_PORT/transmission/helper/v1/health"
     : > "$PKGVAR/twui-helper.log"
+    printf 'OLD-PANIC-MARKER\n' > "$PKGVAR/twui-helper.stderr.log"
 
     # Occupy TEST_PORT with a TCP listener (not serving /health).
     python3 - "$TEST_PORT" <<'PY' >/dev/null 2>&1 &
@@ -511,14 +591,97 @@ PY
         echo "missing Chinese failure hint in log: $(cat "$PKGVAR/twui-helper.log")" >&2
         return 1
     }
+    grep -q "address already in use" "$PKGVAR/twui-helper.log" || {
+        echo "missing bind error in log: $(cat "$PKGVAR/twui-helper.log")" >&2
+        return 1
+    }
+    if grep -q "OLD-PANIC-MARKER" "$PKGVAR/twui-helper.log"; then
+        echo "stale stderr leaked into main log: $(cat "$PKGVAR/twui-helper.log")" >&2
+        return 1
+    fi
+    if grep -q "stderr 最近输出" "$PKGVAR/twui-helper.log"; then
+        echo "unexpected stderr section when no new stderr was produced: $(cat "$PKGVAR/twui-helper.log")" >&2
+        return 1
+    fi
 }
 
-# 11. Uninstall deletes private data in PKGVAR and leaves outside sentinels intact (Scenario: 卸载)
+# 12. Startup failure with new stderr output appends only bytes written during this start
+#     (both when appending to an existing stderr file and right after >1 MiB rotation).
+test_stderr_failure_only_appends_new_output() {
+    local health_url="http://127.0.0.1:$TEST_PORT/transmission/helper/v1/health"
+
+    # Case A: existing stderr file below rotation threshold with stale marker.
+    : > "$PKGVAR/twui-helper.log"
+    printf 'OLD-PANIC-MARKER\n' > "$PKGVAR/twui-helper.stderr.log"
+
+    local rc=0
+    SYNOPKG_PKGDEST="$PKGDEST" \
+    SYNOPKG_PKGVAR="$PKGVAR" \
+    TWUI_HEALTH_URL="$health_url" \
+    TWUI_LOG_MAX_BYTES="0" \
+        sh "$UNPACK/scripts/start-stop-status" start || rc=$?
+
+    if [ "$rc" -ne 1 ]; then
+        echo "expected start to fail with 1 on invalid -log-max-bytes, got $rc" >&2
+        return 1
+    fi
+    grep -q "stderr 最近输出" "$PKGVAR/twui-helper.log" || {
+        echo "missing stderr section in log: $(cat "$PKGVAR/twui-helper.log")" >&2
+        return 1
+    }
+    grep -q "invalid -log-max-bytes 0" "$PKGVAR/twui-helper.log" || {
+        echo "missing new stderr error in log: $(cat "$PKGVAR/twui-helper.log")" >&2
+        return 1
+    }
+    if grep -q "OLD-PANIC-MARKER" "$PKGVAR/twui-helper.log"; then
+        echo "stale stderr leaked into main log (no rotation): $(cat "$PKGVAR/twui-helper.log")" >&2
+        return 1
+    fi
+
+    # Case B: stderr file exceeds 1 MiB and is rotated to .1 right before launch (offset must reset to 0).
+    : > "$PKGVAR/twui-helper.log"
+    rm -f "$PKGVAR/twui-helper.stderr.log.1"
+    python3 -c '
+import sys
+with open(sys.argv[1], "wb") as f:
+    f.write(b"OLD-PANIC-MARKER\n" + b"e" * 1048577)
+' "$PKGVAR/twui-helper.stderr.log"
+
+    rc=0
+    SYNOPKG_PKGDEST="$PKGDEST" \
+    SYNOPKG_PKGVAR="$PKGVAR" \
+    TWUI_HEALTH_URL="$health_url" \
+    TWUI_LOG_MAX_BYTES="0" \
+        sh "$UNPACK/scripts/start-stop-status" start || rc=$?
+
+    if [ "$rc" -ne 1 ]; then
+        echo "expected start to fail with 1 after stderr rotation, got $rc" >&2
+        return 1
+    fi
+    [ -f "$PKGVAR/twui-helper.stderr.log.1" ] || {
+        echo "expected rotated stderr .1 to exist" >&2
+        return 1
+    }
+    grep -q "invalid -log-max-bytes 0" "$PKGVAR/twui-helper.log" || {
+        echo "missing new stderr error after rotation: $(cat "$PKGVAR/twui-helper.log")" >&2
+        return 1
+    }
+    if grep -q "OLD-PANIC-MARKER" "$PKGVAR/twui-helper.log"; then
+        echo "stale rotated stderr leaked into main log: $(cat "$PKGVAR/twui-helper.log")" >&2
+        return 1
+    fi
+}
+
+# 13. Uninstall deletes private data in PKGVAR and leaves outside sentinels intact (Scenario: 卸载)
 test_uninstall_boundary() {
     local shared_dir="$TMP_ROOT/shared_volume"
     mkdir -p "$shared_dir/movie.twui-partial"
     printf 'user media data\n' > "$shared_dir/keep.mkv"
     printf 'partial staging\n' > "$shared_dir/movie.twui-partial/part.bin"
+
+    # Ensure stderr logs exist so uninstall cleanup is actually verified for them.
+    printf 'stderr current\n' > "$PKGVAR/twui-helper.stderr.log"
+    printf 'stderr backup\n' > "$PKGVAR/twui-helper.stderr.log.1"
 
     # Guard check: without matching prefix, postuninst must not delete anything.
     SYNOPKG_PKGDEST="$PKGDEST" \
@@ -534,7 +697,8 @@ test_uninstall_boundary() {
     TWUI_TEST_ALLOW_PKGVAR_PREFIX="$TMP_ROOT/" \
         sh "$UNPACK/scripts/postuninst" || return 1
 
-    for gone in config.json settings.json jobs twui-helper.log twui-helper.log.1 twui-helper.pid; do
+    for gone in config.json settings.json jobs twui-helper.log twui-helper.log.1 \
+                twui-helper.stderr.log twui-helper.stderr.log.1 twui-helper.pid; do
         if [ -e "$PKGVAR/$gone" ]; then
             echo "private item still exists after uninstall: $gone" >&2
             return 1
@@ -554,8 +718,10 @@ run_test "upgrade blank preserves config, settings & jobs bytes" test_upgrade_bl
 run_test "upgrade non-blank selectively overrides fields" test_upgrade_selective_override
 run_test "upgrade preuninst/postuninst preserves private data" test_upgrade_pre_post_uninst_preserves_data
 run_test "start/health/status/denied-root/stop lifecycle" test_start_stop_and_denied_root
-run_test "log rotation above 10 MiB" test_log_rotation
-run_test "port conflict fails start with Chinese log hint" test_port_conflict_start_failure
+run_test "startup log rotation (log > 10 MiB, stderr > 1 MiB)" test_log_rotation
+run_test "runtime log rotation without process restart" test_runtime_log_rotation
+run_test "port conflict fails start with bind error & no stale stderr" test_port_conflict_start_failure
+run_test "stderr failure appends only new stderr (with & without rotation)" test_stderr_failure_only_appends_new_output
 run_test "uninstall removes private data, keeps outside sentinels" test_uninstall_boundary
 
 printf '%d/%d passed\n' "$PASSED" "$TOTAL"

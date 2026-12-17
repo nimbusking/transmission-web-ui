@@ -95,7 +95,7 @@ scripts/test-table-fields.mjs使用生产RpcClient，四版各新增自有暂停
 对应 OpenSpec 变更 `openspec/changes/add-synology-relocation-helper/`（Web UI `2.2.1`、`twui-helper` `1.0.0`、API `v1`）：
 
 - 旁路服务核心：`helper/`（`config`、`paths`、`rpc`、`auth`、`jobs`/`steps`、`copy`、`api`），仅依赖 Go 标准库，覆盖 V01–V06。
-- DSM 7 套件：`packaging/spk/`（`twui-helper-1.0.0-0002-x86_64.spk` 及 `.sha256`、`test.sh` 11 场景），覆盖 V14。
+- DSM 7 套件：`packaging/spk/`（`twui-helper-1.0.0-0002-x86_64.spk` 及 `.sha256`、`test.sh` 13 场景），覆盖 V14。
 - 登录入口模板 v2 与整合安装器：`release/login-nginx.conf`、`release/installer/login-entry.sh`、`scripts/release.mjs`、`scripts/accept-nas.mjs`，覆盖 V08 与只读探测。
 - lab 与 Web UI：`lab/compose.yaml`（`helper` profile）、`scripts/test-helper-lab.mjs`、`src/services/helper.ts`、`src/components/RelocationPanel.vue`、`ActionDialog.vue`、`SettingsDialog.vue`、`stores/app.ts`（含 D12 原生移动最小保护），覆盖 V07、V09–V13。
 - 回归与文档：`scripts/regress.mjs`、`scripts/regress-report.mjs`、`scripts/regress-preflight.mjs`、`docs/helper.md`、`docs/release-2.2.1.md`，证据见 `docs/validation-evidence/2.2.1/REPORT.md`（V15）；NAS 实机验收（V16）待用户按 `docs/helper.md` 执行并记录。

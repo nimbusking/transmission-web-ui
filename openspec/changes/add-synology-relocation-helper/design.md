@@ -175,7 +175,7 @@ queued → preflight → copying → publishing → switching → [verifying] �
 ### D9 套件（packaging/spk）
 
 - 包名 `twui-helper`，显示名“Transmission Web UI Helper”，版本 `1.0.0-0002`（`0001` 为 NAS 验收构建），`os_min_ver="7.0-40000"`，`arch="x86_64"`（PoC 用的是 noarch；2026-12-17 已在 DS923+ / DSM 7.4.1 实测接受 x86_64）。
-- `conf/privilege` 设置 `run-as: package`。启停脚本管理 pid 和日志，日志超过 10 MB 时轮换。
+- `conf/privilege` 设置 `run-as: package`。启停脚本管理 pid，并以 `-log-file` 把日志路径交给服务。服务在运行期间按大小轮转日志：每次写入前读取文件真实大小（启停脚本也会追加启动失败说明），达到 10 MiB 改名为 `.1`，只保留一份；轮转失败时继续写原文件，不丢日志。Go 运行时崩溃等无法走日志包的输出写入单独的 `twui-helper.stderr.log`，启动失败时只把本次启动新增的部分附进主日志。构建 `1.0.0-0003` 起生效，此前只在启动时轮转。
 - 安装向导：RPC 地址（默认 `http://127.0.0.1:9093/transmission/rpc`）、用户名、密码、授权根目录（多行文本或逗号分隔，至少一项，必须是绝对路径）。
 - 升级向导：所有字段留空表示保持不变。`postinst` 只在配置不存在时生成，升级不覆盖。
 - 卸载时删除私有数据（配置、作业记录、日志），不触碰共享文件夹中的任何文件。残留的 `.twui-partial` 不会自动删除，在卸载说明中提示。
