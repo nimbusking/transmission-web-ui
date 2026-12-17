@@ -68,12 +68,12 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
 
 1. 先升级一体化安装器至 **2.2.1** 或以上，确保登录入口 nginx 模板已更新为 v2（见[一体化安装器](integrated-installer.md)）。
 2. 在 [GitHub Releases](https://github.com/nimbusking/transmission-web-ui/releases) 下载对应版本的 SPK 与校验文件：
-   - `twui-helper-1.0.0-0002-x86_64.spk`
-   - `twui-helper-1.0.0-0002-x86_64.spk.sha256`
+   - `twui-helper-1.0.0-0003-x86_64.spk`
+   - `twui-helper-1.0.0-0003-x86_64.spk.sha256`
 3. （推荐）在电脑或 NAS SSH 中校验 SHA256：
 
    ```sh
-   sha256sum -c twui-helper-1.0.0-0002-x86_64.spk.sha256
+   sha256sum -c twui-helper-1.0.0-0003-x86_64.spk.sha256
    ```
 
 4. 打开 DSM **套件中心 → 手动安装**，上传 `.spk` 文件。由于属于未签名的第三方套件，DSM 会弹出提示，核对 SHA256 无误后确认继续。
@@ -332,7 +332,7 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
 
 ### 2. SPK 安装与权限检查（V14 / V16）
 
-- [ ] 校验 `twui-helper-1.0.0-0002-x86_64.spk.sha256`，在套件中心手动安装，填写 RPC 凭据及测试授权根目录（如 `/volume1/video,/volumeUSB1/usbshare1-2`）。
+- [ ] 校验 `twui-helper-1.0.0-0003-x86_64.spk.sha256`，在套件中心手动安装，填写 RPC 凭据及测试授权根目录（如 `/volume1/video,/volumeUSB1/usbshare1-2`）。
 - [ ] **预期**：套件中心显示运行中；SSH 检查 `ps -o user,pid,args | grep [t]wui-helper` 运行用户为 `twui-helper`（非 root）；`sudo ls -l /var/packages/twui-helper/var/config.json` 权限为 `-rw-------`（600）；`curl -s http://127.0.0.1:9095/transmission/helper/v1/health` 返回 `{"service":"twui-helper","version":"1.0.0","api":1}`。
 
 ### 3. 共享文件夹授权（V16）
@@ -374,6 +374,6 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
 
 ### 8. 升级保留配置与卸载边界（V14 / V16）
 
-- [ ] 在套件中心手动安装更高构建号的 SPK（例如从 `1.0.0-0001` 升级到 `1.0.0-0002`），升级向导所有字段留空。
+- [ ] 在套件中心手动安装更高构建号的 SPK（例如从 `1.0.0-0002` 升级到 `1.0.0-0003`），升级向导所有字段留空。
 - [ ] **预期**：`config.json`、`settings.json` 与共享文件夹权限均保持不变，服务正常启动。
 - [ ] 如需验收卸载：在套件中心卸载 `Transmission Web UI Helper`，验证 `/var/packages/twui-helper/var/` 私有数据已清理、共享文件夹中的测试数据与生产任务完好，且 Web UI 平滑退回原生移动。最后清理测试种子与测试目录。

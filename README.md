@@ -144,7 +144,7 @@ Transmission 3.00 使用旧版 Tracker 编辑方式；4.x 支持 `trackerList` �
 
 **群晖登录页与旁路服务：** 从 `2.0.0-installer.5` 起，支持的 SynoCommunity 4.1.4-32 / 4.1.5-33 环境在原端口为 9091 且启用认证时，默认 `--login-page auto` 使用 DSM 系统 nginx 提供网页登录入口，原 RPC 调整至 9093，保留账号密码。2.2.1 起登录入口模板升级为 v2（增加 `/transmission/helper/` 同源路由），旧版 v1 入口重新运行安装器即可自动升级、失败自动回滚。已有入口的升级与恢复由同一安装器管理。Docker 不自动配置该登录代理。参数和恢复机制见[一体化安装器](docs/integrated-installer.md)。
 
-**可选 DSM 后台迁移套件（SPK）：** 从 2.2.1 起，GitHub Release 额外附带 `twui-helper-1.0.0-0002-x86_64.spk`。它不由一体化安装器安装，安装步骤见下一节。
+**可选 DSM 后台迁移套件（SPK）：** 从 2.2.1 起，GitHub Release 额外附带 `twui-helper` SPK（当前为 `twui-helper-1.0.0-0003-x86_64.spk`，随 2.2.2 发布）。它不由一体化安装器安装，安装步骤见下一节。
 
 <a id="helper-install"></a>
 
@@ -161,10 +161,10 @@ Transmission 3.00 使用旧版 Tracker 编辑方式；4.x 支持 `trackerList` �
 **安装步骤：**
 
 1. **升级一体化安装器到 2.2.1 或以上**（按上一节执行）。旧版 v1 登录入口会在同一次安装中自动升级为 v2，失败自动回滚；已经是 v2 时不需要重启 Transmission。
-2. 在 [Releases](https://github.com/nimbusking/transmission-web-ui/releases) 下载 `twui-helper-1.0.0-0002-x86_64.spk` 和 `.sha256` 文件，校验：
+2. 在 [Releases](https://github.com/nimbusking/transmission-web-ui/releases) 下载 `twui-helper-1.0.0-0003-x86_64.spk` 和 `.sha256` 文件，校验：
 
    ```sh
-   sha256sum -c twui-helper-1.0.0-0002-x86_64.spk.sha256
+   sha256sum -c twui-helper-1.0.0-0003-x86_64.spk.sha256
    ```
 
 3. 打开 DSM **套件中心 → 手动安装**，上传 `.spk`。这是未签名的第三方套件，DSM 会提示风险，核对 SHA256 后继续。
@@ -447,7 +447,7 @@ npm run package:nas -- --version 2.1.3-status.2
 - [一体化安装器参数与恢复](docs/integrated-installer.md)
 - [群晖套件与容器接入](docs/synology.md)
 - [群晖旁路服务与后台迁移（twui-helper）](docs/helper.md) · [twui-helper 技术说明](helper/README.md)
-- 发行说明：[2.2.1](docs/release-2.2.1.md) · [2.1.3](docs/release-2.1.3.md) · [2.1.2](docs/release-2.1.2.md) · [2.1.1](docs/release-2.1.1.md) · [2.1.0](docs/release-2.1.0.md)；完整版本历史见[更新里程碑](docs/milestones.md)
+- 发行说明：[2.2.2](docs/release-2.2.2.md) · [2.2.1](docs/release-2.2.1.md) · [2.1.3](docs/release-2.1.3.md) · [2.1.2](docs/release-2.1.2.md) · [2.1.1](docs/release-2.1.1.md) · [2.1.0](docs/release-2.1.0.md)；完整版本历史见[更新里程碑](docs/milestones.md)
 - [本地诊断与重放](docs/diagnostics.md) · [用户自查检查表](docs/diagnostics-self-check.md)
 - [配置迁移与存储语义](docs/migration.md)
 - [架构详解](docs/architecture.md) · [主题设计](docs/theme-design.md)

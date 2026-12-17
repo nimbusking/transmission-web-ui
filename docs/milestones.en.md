@@ -6,6 +6,11 @@ Back to [README](../README.en.md).
 
 Public releases only. Versions never published separately (2.1.0–2.1.2, 2.1.9, 2.2.0) are folded into the next public release; version 2.1.4 was skipped.
 
+## 2.2.2 (2026-12-17): helper log rotation
+
+- `twui-helper` SPK build `1.0.0-0003`: the service rotates its log to `.1` at 10 MiB while running, without restarting the package; crash output is kept separately, and a failed start appends only the output from that start, visible under View Log.
+- The Web UI, helper API, and service version are unchanged; devices on `0002` upgrade by manually installing `0003` in Package Center. See the [2.2.2 release notes](release-2.2.2.md) (Chinese).
+
 ## 2.2.1 (2026-12-17): Synology background relocation
 
 **New**
