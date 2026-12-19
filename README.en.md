@@ -141,7 +141,7 @@ Prerequisites: Transmission is installed and running, its original Web UI is rea
 
 Use the **Release attachment**, which embeds the complete offline package. The same-named file in the source repository is a development entry point. Initial integration may briefly interrupt transfers during a service restart. No development runtime or replacement Transmission image is needed on the NAS.
 
-**Synology login page and helper route:** Starting with `2.0.0-installer.5`, the default `--login-page auto` uses DSM's system nginx for supported SynoCommunity 4.1.4-32 / 4.1.5-33 installations originally using port 9091 with authentication enabled. The browser entry stays on 9091 and RPC moves to 9093; existing credentials are retained. Starting with `2.2.1`, the login entry template upgrades to v2 (adding the same-origin `/transmission/helper/` route); re-running the installer upgrades existing v1 entries automatically and rolls back to v1 on failure. Docker does not receive this login proxy automatically. See the [integrated installer guide](docs/integrated-installer.md) for details (Chinese).
+**Synology login page and helper route:** Starting with `2.0.0-installer.5`, the default `--login-page auto` uses DSM's system nginx for supported SynoCommunity 4.1.4-32 / 4.1.5-33 installations originally using port 9091 with authentication enabled. The browser entry stays on 9091 and RPC moves to 9093; existing credentials are retained. Starting with `2.2.1`, the login entry template upgrades to v2 (adding the same-origin `/transmission/helper/` route); re-running the installer upgrades existing v1 entries automatically and rolls back to v1 on failure. Docker does not receive this login proxy automatically. See the [integrated installer guide](docs/integrated-installer.en.md) for details.
 
 <a id="helper-install"></a>
 
@@ -208,7 +208,7 @@ Restart Transmission using its normal service manager and open `http://<host>:<w
   sh install.sh --prefix /your/persistent/path/transmission-web-ui --rollback 2.0.0
   ```
 
-Refresh the browser after switching versions. Restoring static resources does not undo torrent operations or server setting changes. Export browser preferences and labels separately through the UI. Restore the original Web integration before uninstalling; see [deployment details](docs/deployment.md) (Chinese).
+Refresh the browser after switching versions. Restoring static resources does not undo torrent operations or server setting changes. Export browser preferences and labels separately through the UI. Restore the original Web integration before uninstalling; see [deployment details](docs/deployment.en.md).
 
 ### 6. Reverse proxy and runtime configuration
 
@@ -224,7 +224,7 @@ Proxy static resources and RPC POST requests, preserve request/response `X-Trans
 }
 ```
 
-`app-config.json` lives in the Web root. Refresh intervals range from 2000 to 300000 milliseconds. Cross-origin RPC URLs and embedded credentials are rejected. See [deployment details](docs/deployment.md) (Chinese) for proxy and login configuration.
+`app-config.json` lives in the Web root. Refresh intervals range from 2000 to 300000 milliseconds. Cross-origin RPC URLs and embedded credentials are rejected. See [deployment details](docs/deployment.en.md) for proxy and login configuration.
 
 <a id="usage"></a>
 
@@ -384,10 +384,10 @@ For the development-only [old/new UI comparison environment](docs/local-comparis
 
 ## Documentation and license
 
-Detailed references below are currently maintained in Chinese, except the background relocation guide, the smart upload limits guide, and the release milestones. This English README includes the installation and user manuals directly.
+Detailed references below are currently maintained in Chinese, except the deployment, integrated installer, background relocation, and smart upload limits guides and the release milestones. This English README includes the installation and user manuals directly.
 
-- [Deployment, upgrades, uninstall, and reverse proxy](docs/deployment.md)
-- [Integrated installer options and restore](docs/integrated-installer.md)
+- [Deployment, upgrades, uninstall, and reverse proxy](docs/deployment.en.md)
+- [Integrated installer options and restore](docs/integrated-installer.en.md)
 - [Synology packages and containers](docs/synology.md)
 - Optional Synology package: [background relocation](docs/helper.en.md) · [smart upload limits](docs/upload-policy.en.md) · [smart upload limits architecture](docs/upload-policy-architecture.md) · [package technical guide](helper/README.md)
 - [Release milestones](docs/milestones.en.md) (with release notes for each version)

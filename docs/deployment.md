@@ -1,5 +1,7 @@
 # 安装、升级与回退
 
+**简体中文** | [English](deployment.en.md)
+
 发布物是完整预编译静态资源。安装主机已有 Transmission 即可，不需要 Node.js、npm、Python、编译器或外部 CDN。开发验证环境才使用这些工具和 Docker。
 
 ## 部署方式对比
