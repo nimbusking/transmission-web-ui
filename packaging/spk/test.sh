@@ -7,7 +7,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 PKG="twui-helper"
-VERSION="1.0.0-0003"
+VERSION="1.1.0-0004"
 ARCH="x86_64"
 SPK="$HERE/dist/$PKG-$VERSION-$ARCH.spk"
 SHA_FILE="$SPK.sha256"
@@ -187,6 +187,10 @@ with open(os.path.join(base, "WIZARD_UIFILES/uninstall_uifile"), "r", encoding="
 assert isinstance(uninst, list) and len(uninst) >= 1
 uninst_text = json.dumps(uninst, ensure_ascii=False)
 assert ".twui-partial" in uninst_text and "File Station" in uninst_text
+assert "共享文件夹" in uninst_text
+assert "智能限流" in uninst_text
+assert "Web UI" in uninst_text and "恢复完成" in uninst_text
+assert "Transmission" in uninst_text and "上传限速" in uninst_text and "连接数" in uninst_text
 PY
 
     # Check scripts POSIX sh syntax.
@@ -411,7 +415,7 @@ import json, sys, urllib.request
 with urllib.request.urlopen(sys.argv[1], timeout=3) as resp:
     assert resp.status == 200, resp.status
     data = json.loads(resp.read().decode())
-assert data == {"service": "twui-helper", "version": "1.0.0", "api": 1}, data
+assert data == {"service": "twui-helper", "version": "1.1.0", "api": 1}, data
 PY
 
     # status returns 0 when running.
@@ -452,11 +456,15 @@ PY
     wait "$rpc_pid" 2>/dev/null || true
 }
 
-# 9. Startup log rotation when log > 10 MiB and stderr log > 1 MiB
+# 9. Startup log rotation when log > 10 MiB (shifts .1->.2->.3) and stderr log > 1 MiB
 test_log_rotation() {
     local health_url="http://127.0.0.1:$TEST_PORT/transmission/helper/v1/health"
     rm -f "$PKGVAR/twui-helper.log" "$PKGVAR/twui-helper.log.1" \
+          "$PKGVAR/twui-helper.log.2" "$PKGVAR/twui-helper.log.3" "$PKGVAR/twui-helper.log.4" \
           "$PKGVAR/twui-helper.stderr.log" "$PKGVAR/twui-helper.stderr.log.1"
+    printf 'existing-backup-1\n' > "$PKGVAR/twui-helper.log.1"
+    printf 'existing-backup-2\n' > "$PKGVAR/twui-helper.log.2"
+    printf 'existing-backup-3-drop\n' > "$PKGVAR/twui-helper.log.3"
     python3 -c '
 import sys
 with open(sys.argv[1], "wb") as f:
@@ -474,6 +482,9 @@ with open(sys.argv[2], "wb") as f:
     local rot_size
     rot_size="$(wc -c < "$PKGVAR/twui-helper.log.1" | tr -d '[:space:]')"
     [ "$rot_size" -eq 10485761 ] || { echo "unexpected .1 size: $rot_size" >&2; return 1; }
+    [ "$(cat "$PKGVAR/twui-helper.log.2")" = "existing-backup-1" ] || { echo "existing .1 was not shifted to .2" >&2; return 1; }
+    [ "$(cat "$PKGVAR/twui-helper.log.3")" = "existing-backup-2" ] || { echo "existing .2 was not shifted to .3" >&2; return 1; }
+    [ ! -e "$PKGVAR/twui-helper.log.4" ] || { echo "unexpected .4 backup created" >&2; return 1; }
     [ -s "$PKGVAR/twui-helper.log" ] || { echo "new log file empty after startup rotation" >&2; return 1; }
     local new_size
     new_size="$(wc -c < "$PKGVAR/twui-helper.log" | tr -d '[:space:]')"
@@ -488,10 +499,13 @@ with open(sys.argv[2], "wb") as f:
         sh "$UNPACK/scripts/start-stop-status" stop || return 1
 }
 
-# 10. Runtime log rotation while helper stays running (PID unchanged)
+# 10. Runtime log rotation while helper stays running (PID unchanged, keeps up to .3)
 test_runtime_log_rotation() {
     local health_url="http://127.0.0.1:$TEST_PORT/transmission/helper/v1/health"
-    rm -f "$PKGVAR/twui-helper.log" "$PKGVAR/twui-helper.log.1"
+    rm -f "$PKGVAR/twui-helper.log" "$PKGVAR/twui-helper.log.1" \
+          "$PKGVAR/twui-helper.log.2" "$PKGVAR/twui-helper.log.3" "$PKGVAR/twui-helper.log.4"
+    # Pre-seed an existing .1 backup (upgrade compatibility) to verify it shifts to .2/.3.
+    printf 'upgrade-legacy-dot1\n' > "$PKGVAR/twui-helper.log.1"
 
     SYNOPKG_PKGDEST="$PKGDEST" \
     SYNOPKG_PKGVAR="$PKGVAR" \
@@ -505,14 +519,14 @@ test_runtime_log_rotation() {
 
     local i=0
     local rotated=0
-    while [ "$i" -lt 40 ]; do
+    while [ "$i" -lt 80 ]; do
         python3 - "$health_url" <<'PY' || return 1
 import sys, urllib.request
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 with opener.open(sys.argv[1], timeout=3) as resp:
     assert resp.status == 200, resp.status
 PY
-        if [ -f "$PKGVAR/twui-helper.log.1" ]; then
+        if [ -f "$PKGVAR/twui-helper.log.3" ]; then
             rotated=1
             break
         fi
@@ -520,12 +534,15 @@ PY
     done
 
     if [ "$rotated" -ne 1 ]; then
-        echo "runtime rotation did not produce .1 after $i health requests" >&2
+        echo "runtime rotation did not produce .3 after $i health requests" >&2
         SYNOPKG_PKGDEST="$PKGDEST" SYNOPKG_PKGVAR="$PKGVAR" sh "$UNPACK/scripts/start-stop-status" stop || true
         return 1
     fi
 
     [ -s "$PKGVAR/twui-helper.log.1" ] || { echo "runtime .1 is empty" >&2; return 1; }
+    [ -s "$PKGVAR/twui-helper.log.2" ] || { echo "runtime .2 is empty" >&2; return 1; }
+    [ -s "$PKGVAR/twui-helper.log.3" ] || { echo "runtime .3 is empty" >&2; return 1; }
+    [ ! -e "$PKGVAR/twui-helper.log.4" ] || { echo "runtime rotation exceeded 3 backups (.4 exists)" >&2; return 1; }
     [ -s "$PKGVAR/twui-helper.log" ] || { echo "runtime new log is empty" >&2; return 1; }
 
     # Confirm same process PID is still running and keeps appending to the new log file.
@@ -679,9 +696,22 @@ test_uninstall_boundary() {
     printf 'user media data\n' > "$shared_dir/keep.mkv"
     printf 'partial staging\n' > "$shared_dir/movie.twui-partial/part.bin"
 
-    # Ensure stderr logs exist so uninstall cleanup is actually verified for them.
+    # Ensure stderr logs, rotated logs, and upload-policy/ledger/audit files exist so uninstall cleanup is verified.
+    printf 'log backup 2\n' > "$PKGVAR/twui-helper.log.2"
+    printf 'log backup 3\n' > "$PKGVAR/twui-helper.log.3"
     printf 'stderr current\n' > "$PKGVAR/twui-helper.stderr.log"
     printf 'stderr backup\n' > "$PKGVAR/twui-helper.stderr.log.1"
+    printf '{"phase":"active","enabled":true}\n' > "$PKGVAR/upload-policy.json"
+    printf '{"phase":"active"}\n' > "$PKGVAR/upload-policy.json.tmp"
+    printf '{"version":1}\n' > "$PKGVAR/upload-ledger.json"
+    printf '{"version":1}\n' > "$PKGVAR/upload-ledger.json.tmp"
+    printf 'corrupt-data\n' > "$PKGVAR/upload-ledger.json.corrupt-1700000000"
+    printf '{"v":1,"type":"event","ts":"2026-12-18T00:00:00Z","event":"service_start"}\n' > "$PKGVAR/upload-audit.jsonl"
+    for n in 1 2 3 4 5; do
+        printf '{"v":1,"type":"event","ts":"2026-12-18T00:00:00Z","event":"backup_%s"}\n' "$n" > "$PKGVAR/upload-audit.jsonl.$n"
+    done
+    printf 'outside-corrupt\n' > "$shared_dir/upload-ledger.json.corrupt-1700000000"
+    printf 'outside-audit\n' > "$shared_dir/upload-audit.jsonl"
 
     # Guard check: without matching prefix, postuninst must not delete anything.
     SYNOPKG_PKGDEST="$PKGDEST" \
@@ -689,6 +719,9 @@ test_uninstall_boundary() {
     SYNOPKG_PKG_STATUS="UNINSTALL" \
         sh "$UNPACK/scripts/postuninst" || return 1
     [ -f "$PKGVAR/config.json" ] || { echo "prefix guard failed" >&2; return 1; }
+    [ -f "$PKGVAR/upload-policy.json" ] || { echo "prefix guard failed for upload-policy.json" >&2; return 1; }
+    [ -f "$PKGVAR/upload-ledger.json.corrupt-1700000000" ] || { echo "prefix guard failed for corrupt ledger" >&2; return 1; }
+    [ -f "$PKGVAR/upload-audit.jsonl" ] || { echo "prefix guard failed for upload-audit.jsonl" >&2; return 1; }
 
     # Actual uninstall with test prefix allowed.
     SYNOPKG_PKGDEST="$PKGDEST" \
@@ -697,17 +730,377 @@ test_uninstall_boundary() {
     TWUI_TEST_ALLOW_PKGVAR_PREFIX="$TMP_ROOT/" \
         sh "$UNPACK/scripts/postuninst" || return 1
 
-    for gone in config.json settings.json jobs twui-helper.log twui-helper.log.1 \
+    for gone in config.json settings.json jobs \
+                upload-policy.json upload-policy.json.tmp \
+                upload-ledger.json upload-ledger.json.tmp \
+                upload-ledger.json.corrupt-1700000000 \
+                upload-audit.jsonl upload-audit.jsonl.1 upload-audit.jsonl.2 \
+                upload-audit.jsonl.3 upload-audit.jsonl.4 upload-audit.jsonl.5 \
+                twui-helper.log twui-helper.log.1 twui-helper.log.2 twui-helper.log.3 \
                 twui-helper.stderr.log twui-helper.stderr.log.1 twui-helper.pid; do
-        if [ -e "$PKGVAR/$gone" ]; then
+        if [ -e "$PKGVAR/$gone" ] || [ -L "$PKGVAR/$gone" ]; then
             echo "private item still exists after uninstall: $gone" >&2
             return 1
         fi
     done
 
-    # Outside sentinel files (including .twui-partial) MUST remain untouched.
+    # Outside sentinel files (including .twui-partial, corrupt-named, and audit files) MUST remain untouched.
     [ -f "$shared_dir/keep.mkv" ] || return 1
     [ -f "$shared_dir/movie.twui-partial/part.bin" ] || return 1
+    [ -f "$shared_dir/upload-ledger.json.corrupt-1700000000" ] || return 1
+    [ -f "$shared_dir/upload-audit.jsonl" ] || return 1
+}
+
+seed_policy_files() {
+    local var_dir="$1"
+    local phase="$2"
+    local rpc_url="$3"
+
+    python3 - "$var_dir" "$phase" "$rpc_url" <<'PY' || return 1
+import json, os, sys
+var_dir, phase, rpc_url = sys.argv[1:]
+if phase == "active":
+    policy = {
+        "phase": "active",
+        "enabled": True,
+        "snapshot": {
+            "rpc_url": rpc_url,
+            "speed-limit-up": 200,
+            "speed-limit-up-enabled": True,
+            "peer-limit-global": 500,
+        },
+    }
+elif phase == "restoring":
+    policy = {
+        "phase": "restoring",
+        "enabled": False,
+        "snapshot": {
+            "rpc_url": rpc_url,
+            "speed-limit-up": 0,
+            "speed-limit-up-enabled": False,
+            "peer-limit-global": 300,
+        },
+    }
+elif phase == "off":
+    policy = {
+        "phase": "off",
+        "enabled": False,
+        "snapshot": None,
+    }
+else:
+    raise ValueError(f"unknown phase: {phase}")
+
+with open(os.path.join(var_dir, "upload-policy.json"), "w", encoding="utf-8") as f:
+    json.dump(policy, f, indent=2)
+    f.write("\n")
+with open(os.path.join(var_dir, "upload-policy.json.tmp"), "w", encoding="utf-8") as f:
+    f.write(f'{{"phase":"{phase}","partial":true}}\n')
+with open(os.path.join(var_dir, "upload-ledger.json"), "w", encoding="utf-8") as f:
+    json.dump({"phase_marker": phase, "buckets": [{"ts": 1700000000, "bytes": 123456}]}, f, indent=2)
+    f.write("\n")
+with open(os.path.join(var_dir, "upload-ledger.json.tmp"), "w", encoding="utf-8") as f:
+    f.write('{"partial_ledger":true}\n')
+with open(os.path.join(var_dir, "upload-ledger.json.corrupt-1700000001"), "w", encoding="utf-8") as f:
+    f.write("{corrupt-1\n")
+with open(os.path.join(var_dir, "upload-ledger.json.corrupt-1700000002"), "w", encoding="utf-8") as f:
+    f.write("{corrupt-2\n")
+with open(os.path.join(var_dir, "upload-audit.jsonl"), "w", encoding="utf-8") as f:
+    f.write(f'{{"v":1,"type":"event","ts":"2026-12-18T00:00:00Z","event":"seed_{phase}"}}\n')
+for n in range(1, 6):
+    with open(os.path.join(var_dir, f"upload-audit.jsonl.{n}"), "w", encoding="utf-8") as f:
+        f.write(f'{{"v":1,"type":"event","ts":"2026-12-18T00:00:00Z","event":"seed_{phase}_{n}"}}\n')
+for n in (2, 3):
+    with open(os.path.join(var_dir, f"twui-helper.log.{n}"), "w", encoding="utf-8") as f:
+        f.write(f"log-backup-{phase}-{n}\n")
+PY
+    chmod 600 "$var_dir/upload-policy.json" "$var_dir/upload-ledger.json" \
+              "$var_dir/upload-audit.jsonl" "$var_dir/upload-audit.jsonl.1" \
+              "$var_dir/upload-audit.jsonl.2" "$var_dir/upload-audit.jsonl.3" \
+              "$var_dir/upload-audit.jsonl.4" "$var_dir/upload-audit.jsonl.5"
+}
+
+# 14. Upgrade preserves upload-policy, ledger & audit files across active, restoring, and off phases
+test_upgrade_preserves_policy_all_states() {
+    local phase var_dir f h
+    local files=(
+        config.json
+        settings.json
+        jobs/job-1.json
+        upload-policy.json
+        upload-policy.json.tmp
+        upload-ledger.json
+        upload-ledger.json.tmp
+        upload-ledger.json.corrupt-1700000001
+        upload-ledger.json.corrupt-1700000002
+        upload-audit.jsonl
+        upload-audit.jsonl.1
+        upload-audit.jsonl.2
+        upload-audit.jsonl.3
+        upload-audit.jsonl.4
+        upload-audit.jsonl.5
+        twui-helper.log.2
+        twui-helper.log.3
+    )
+
+    for phase in active restoring off; do
+        var_dir="$TMP_ROOT/policy_upgrade_${phase}"
+        mkdir -p "$var_dir/jobs"
+
+        SYNOPKG_PKGDEST="$PKGDEST" \
+        SYNOPKG_PKGVAR="$var_dir" \
+        SYNOPKG_TEMP_LOGFILE="$TMP_ROOT/policy_upg_init_${phase}.log" \
+        wizard_rpc_url="http://127.0.0.1:9093/transmission/rpc" \
+        wizard_rpc_user="tr_admin" \
+        wizard_rpc_pass="secret" \
+        wizard_roots="/volume1/video" \
+            sh "$UNPACK/scripts/postinst" || return 1
+
+        printf '{"enabled":true,"limit_mbps":20,"delete_source_default":true}\n' > "$var_dir/settings.json"
+        printf '{"id":"job-1","state":"done"}\n' > "$var_dir/jobs/job-1.json"
+        seed_policy_files "$var_dir" "$phase" "http://127.0.0.1:9093/transmission/rpc" || return 1
+
+        local -A before_hashes=()
+        for f in "${files[@]}"; do
+            before_hashes["$f"]="$(sha256sum "$var_dir/$f" | cut -d' ' -f1)"
+        done
+
+        # Simulate DSM 7 upgrade sequence: preupgrade -> preuninst(UPGRADE) -> postuninst(UPGRADE) -> postupgrade.
+        SYNOPKG_PKGDEST="$PKGDEST" SYNOPKG_PKGVAR="$var_dir" SYNOPKG_PKG_STATUS="UPGRADE" \
+            sh "$UNPACK/scripts/preupgrade" || return 1
+        SYNOPKG_PKGDEST="$PKGDEST" SYNOPKG_PKGVAR="$var_dir" SYNOPKG_PKG_STATUS="UPGRADE" \
+        TWUI_TEST_ALLOW_PKGVAR_PREFIX="$TMP_ROOT/" \
+            sh "$UNPACK/scripts/preuninst" || return 1
+        SYNOPKG_PKGDEST="$PKGDEST" SYNOPKG_PKGVAR="$var_dir" SYNOPKG_PKG_STATUS="UPGRADE" \
+        TWUI_TEST_ALLOW_PKGVAR_PREFIX="$TMP_ROOT/" \
+            sh "$UNPACK/scripts/postuninst" || return 1
+        SYNOPKG_PKGDEST="$PKGDEST" SYNOPKG_PKGVAR="$var_dir" SYNOPKG_PKG_STATUS="UPGRADE" \
+        SYNOPKG_TEMP_LOGFILE="$TMP_ROOT/policy_upg_${phase}.log" \
+        wizard_rpc_url="" wizard_rpc_user="" wizard_rpc_pass="" wizard_roots="" \
+            sh "$UNPACK/scripts/postupgrade" || return 1
+
+        for f in "${files[@]}"; do
+            if [ ! -f "$var_dir/$f" ]; then
+                echo "phase=$phase: missing file after upgrade: $f" >&2
+                return 1
+            fi
+            h="$(sha256sum "$var_dir/$f" | cut -d' ' -f1)"
+            if [ "$h" != "${before_hashes[$f]}" ]; then
+                echo "phase=$phase: file changed during upgrade: $f" >&2
+                return 1
+            fi
+        done
+    done
+}
+
+# 15. Upgrade changing wizard_rpc_url updates config.json while keeping policy & ledger files verbatim
+test_upgrade_rpc_url_change_preserves_policy() {
+    local old_rpc="http://127.0.0.1:9093/transmission/rpc"
+    local new_rpc="http://127.0.0.1:19093/transmission/rpc"
+    local phase var_dir f h
+    local preserved_files=(
+        upload-policy.json
+        upload-policy.json.tmp
+        upload-ledger.json
+        upload-ledger.json.tmp
+        upload-ledger.json.corrupt-1700000001
+        upload-ledger.json.corrupt-1700000002
+        upload-audit.jsonl
+        upload-audit.jsonl.1
+        upload-audit.jsonl.2
+        upload-audit.jsonl.3
+        upload-audit.jsonl.4
+        upload-audit.jsonl.5
+        twui-helper.log.2
+        twui-helper.log.3
+    )
+
+    for phase in active restoring off; do
+        var_dir="$TMP_ROOT/policy_upgrade_rpc_${phase}"
+        mkdir -p "$var_dir"
+
+        SYNOPKG_PKGDEST="$PKGDEST" \
+        SYNOPKG_PKGVAR="$var_dir" \
+        SYNOPKG_TEMP_LOGFILE="$TMP_ROOT/policy_rpc_init_${phase}.log" \
+        wizard_rpc_url="$old_rpc" \
+        wizard_rpc_user="tr_admin" \
+        wizard_rpc_pass="secret" \
+        wizard_roots="/volume1/video" \
+            sh "$UNPACK/scripts/postinst" || return 1
+
+        seed_policy_files "$var_dir" "$phase" "$old_rpc" || return 1
+
+        local -A before_hashes=()
+        for f in "${preserved_files[@]}"; do
+            before_hashes["$f"]="$(sha256sum "$var_dir/$f" | cut -d' ' -f1)"
+        done
+
+        SYNOPKG_PKGDEST="$PKGDEST" SYNOPKG_PKGVAR="$var_dir" SYNOPKG_PKG_STATUS="UPGRADE" \
+            sh "$UNPACK/scripts/preupgrade" || return 1
+        SYNOPKG_PKGDEST="$PKGDEST" SYNOPKG_PKGVAR="$var_dir" SYNOPKG_PKG_STATUS="UPGRADE" \
+        TWUI_TEST_ALLOW_PKGVAR_PREFIX="$TMP_ROOT/" \
+            sh "$UNPACK/scripts/preuninst" || return 1
+        SYNOPKG_PKGDEST="$PKGDEST" SYNOPKG_PKGVAR="$var_dir" SYNOPKG_PKG_STATUS="UPGRADE" \
+        TWUI_TEST_ALLOW_PKGVAR_PREFIX="$TMP_ROOT/" \
+            sh "$UNPACK/scripts/postuninst" || return 1
+        SYNOPKG_PKGDEST="$PKGDEST" SYNOPKG_PKGVAR="$var_dir" SYNOPKG_PKG_STATUS="UPGRADE" \
+        SYNOPKG_TEMP_LOGFILE="$TMP_ROOT/policy_rpc_upg_${phase}.log" \
+        wizard_rpc_url="$new_rpc" wizard_rpc_user="" wizard_rpc_pass="" wizard_roots="" \
+            sh "$UNPACK/scripts/postupgrade" || return 1
+
+        [ "$(stat -c '%a' "$var_dir/config.json")" = "600" ] || return 1
+        python3 - "$var_dir/config.json" "$var_dir/upload-policy.json" "$old_rpc" "$new_rpc" "$phase" <<'PY' || return 1
+import json, sys
+cfg_path, pol_path, old_rpc, new_rpc, phase = sys.argv[1:]
+with open(cfg_path, "r", encoding="utf-8") as f:
+    cfg = json.load(f)
+assert cfg["rpc_url"] == new_rpc, cfg
+assert cfg["rpc_user"] == "tr_admin", cfg
+assert cfg["rpc_pass"] == "secret", cfg
+assert cfg["roots"] == ["/volume1/video"], cfg
+
+with open(pol_path, "r", encoding="utf-8") as f:
+    pol = json.load(f)
+assert pol["phase"] == phase, pol
+if phase in ("active", "restoring"):
+    assert pol["snapshot"]["rpc_url"] == old_rpc, pol
+else:
+    assert pol["snapshot"] is None, pol
+PY
+
+        for f in "${preserved_files[@]}"; do
+            if [ ! -f "$var_dir/$f" ]; then
+                echo "phase=$phase: missing file after rpc_url upgrade: $f" >&2
+                return 1
+            fi
+            h="$(sha256sum "$var_dir/$f" | cut -d' ' -f1)"
+            if [ "$h" != "${before_hashes[$f]}" ]; then
+                echo "phase=$phase: policy/ledger file modified on rpc_url upgrade: $f" >&2
+                return 1
+            fi
+        done
+    done
+}
+
+# 16. Uninstall cleans policy/ledger/tmp/corrupt across active, restoring, off states,
+#     respects path & wildcard boundaries, and reinstall starts without old snapshots
+test_uninstall_cleans_policy_all_states_and_guards() {
+    local phase base var_dir sibling_dir shared_dir f sentinel_dir
+    local policy_files=(
+        upload-policy.json
+        upload-policy.json.tmp
+        upload-ledger.json
+        upload-ledger.json.tmp
+        upload-ledger.json.corrupt-1700000001
+        upload-ledger.json.corrupt-1700000002
+        upload-audit.jsonl
+        upload-audit.jsonl.1
+        upload-audit.jsonl.2
+        upload-audit.jsonl.3
+        upload-audit.jsonl.4
+        upload-audit.jsonl.5
+        twui-helper.log.2
+        twui-helper.log.3
+    )
+
+    for phase in active restoring off; do
+        base="$TMP_ROOT/policy_uninst_${phase}"
+        var_dir="$base/pkgvar"
+        sibling_dir="$base/sibling"
+        shared_dir="$base/shared"
+        mkdir -p "$var_dir/jobs" "$sibling_dir" "$shared_dir"
+
+        SYNOPKG_PKGDEST="$PKGDEST" \
+        SYNOPKG_PKGVAR="$var_dir" \
+        SYNOPKG_TEMP_LOGFILE="$TMP_ROOT/policy_uninst_init_${phase}.log" \
+        wizard_rpc_url="http://127.0.0.1:9093/transmission/rpc" \
+        wizard_rpc_user="tr_admin" \
+        wizard_rpc_pass="secret" \
+        wizard_roots="/volume1/video" \
+            sh "$UNPACK/scripts/postinst" || return 1
+
+        printf '{"enabled":true,"limit_mbps":0,"delete_source_default":true}\n' > "$var_dir/settings.json"
+        printf '{"id":"job-1","state":"done"}\n' > "$var_dir/jobs/job-1.json"
+        seed_policy_files "$var_dir" "$phase" "http://127.0.0.1:9093/transmission/rpc" || return 1
+
+        # Outside sentinels with matching filenames in parent, sibling, and shared dirs.
+        for sentinel_dir in "$base" "$sibling_dir" "$shared_dir"; do
+            printf 'sentinel-policy\n' > "$sentinel_dir/upload-policy.json"
+            printf 'sentinel-policy-tmp\n' > "$sentinel_dir/upload-policy.json.tmp"
+            printf 'sentinel-ledger\n' > "$sentinel_dir/upload-ledger.json"
+            printf 'sentinel-ledger-tmp\n' > "$sentinel_dir/upload-ledger.json.tmp"
+            printf 'sentinel-corrupt\n' > "$sentinel_dir/upload-ledger.json.corrupt-9999999999"
+        done
+        printf 'symlink-target-data\n' > "$shared_dir/symlink-target.dat"
+        ln -s "$shared_dir/symlink-target.dat" "$var_dir/upload-ledger.json.corrupt-8888888888"
+
+        # Guard 1: missing allowed prefix must not delete anything.
+        SYNOPKG_PKGDEST="$PKGDEST" SYNOPKG_PKGVAR="$var_dir" SYNOPKG_PKG_STATUS="UNINSTALL" \
+            sh "$UNPACK/scripts/postuninst" || return 1
+        for f in config.json "${policy_files[@]}"; do
+            [ -f "$var_dir/$f" ] || { echo "phase=$phase: prefix guard failed for $f" >&2; return 1; }
+        done
+
+        # Guard 2: '..' path traversal must not delete anything.
+        SYNOPKG_PKGDEST="$PKGDEST" SYNOPKG_PKGVAR="$base/pkgvar/../pkgvar" \
+        SYNOPKG_PKG_STATUS="UNINSTALL" TWUI_TEST_ALLOW_PKGVAR_PREFIX="$TMP_ROOT/" \
+            sh "$UNPACK/scripts/postuninst" || return 1
+        for f in config.json "${policy_files[@]}"; do
+            [ -f "$var_dir/$f" ] || { echo "phase=$phase: dotdot guard failed for $f" >&2; return 1; }
+        done
+
+        # Guard 3: wildcard metacharacter in SYNOPKG_PKGVAR must not expand into sibling or pkgvar.
+        SYNOPKG_PKGDEST="$PKGDEST" SYNOPKG_PKGVAR="$base/*" \
+        SYNOPKG_PKG_STATUS="UNINSTALL" TWUI_TEST_ALLOW_PKGVAR_PREFIX="$TMP_ROOT/" \
+            sh "$UNPACK/scripts/postuninst" || return 1
+        for f in config.json "${policy_files[@]}"; do
+            [ -f "$var_dir/$f" ] || { echo "phase=$phase: glob guard failed for $f" >&2; return 1; }
+        done
+        [ -f "$sibling_dir/upload-ledger.json.corrupt-9999999999" ] || return 1
+
+        # Actual uninstall.
+        SYNOPKG_PKGDEST="$PKGDEST" SYNOPKG_PKGVAR="$var_dir" \
+        SYNOPKG_PKG_STATUS="UNINSTALL" TWUI_TEST_ALLOW_PKGVAR_PREFIX="$TMP_ROOT/" \
+            sh "$UNPACK/scripts/preuninst" || return 1
+        SYNOPKG_PKGDEST="$PKGDEST" SYNOPKG_PKGVAR="$var_dir" \
+        SYNOPKG_PKG_STATUS="UNINSTALL" TWUI_TEST_ALLOW_PKGVAR_PREFIX="$TMP_ROOT/" \
+            sh "$UNPACK/scripts/postuninst" || return 1
+
+        for f in config.json settings.json jobs "${policy_files[@]}" upload-ledger.json.corrupt-8888888888; do
+            if [ -e "$var_dir/$f" ] || [ -L "$var_dir/$f" ]; then
+                echo "phase=$phase: still exists after uninstall: $f" >&2
+                return 1
+            fi
+        done
+
+        # Verify outside sentinels and symlink target remain completely untouched.
+        for sentinel_dir in "$base" "$sibling_dir" "$shared_dir"; do
+            [ -f "$sentinel_dir/upload-policy.json" ] || return 1
+            [ -f "$sentinel_dir/upload-policy.json.tmp" ] || return 1
+            [ -f "$sentinel_dir/upload-ledger.json" ] || return 1
+            [ -f "$sentinel_dir/upload-ledger.json.tmp" ] || return 1
+            [ -f "$sentinel_dir/upload-ledger.json.corrupt-9999999999" ] || return 1
+        done
+        [ -f "$shared_dir/symlink-target.dat" ] || return 1
+
+        # Reinstall into the same PKGVAR must succeed without any stale policy/ledger files.
+        SYNOPKG_PKGDEST="$PKGDEST" \
+        SYNOPKG_PKGVAR="$var_dir" \
+        SYNOPKG_TEMP_LOGFILE="$TMP_ROOT/policy_reinst_${phase}.log" \
+        wizard_rpc_url="http://127.0.0.1:9093/transmission/rpc" \
+        wizard_rpc_user="tr_admin" \
+        wizard_rpc_pass="secret" \
+        wizard_roots="/volume1/video" \
+            sh "$UNPACK/scripts/postinst" || return 1
+
+        [ -f "$var_dir/config.json" ] || return 1
+        [ "$(stat -c '%a' "$var_dir/config.json")" = "600" ] || return 1
+        for f in "${policy_files[@]}" upload-ledger.json.corrupt-8888888888; do
+            if [ -e "$var_dir/$f" ] || [ -L "$var_dir/$f" ]; then
+                echo "phase=$phase: stale file present after reinstall: $f" >&2
+                return 1
+            fi
+        done
+    done
 }
 
 run_test "reproducible build & artifact integrity" test_reproducible_build
@@ -723,6 +1116,9 @@ run_test "runtime log rotation without process restart" test_runtime_log_rotatio
 run_test "port conflict fails start with bind error & no stale stderr" test_port_conflict_start_failure
 run_test "stderr failure appends only new stderr (with & without rotation)" test_stderr_failure_only_appends_new_output
 run_test "uninstall removes private data, keeps outside sentinels" test_uninstall_boundary
+run_test "upgrade preserves upload-policy & ledger across active/restoring/off" test_upgrade_preserves_policy_all_states
+run_test "upgrade changing rpc_url preserves upload-policy & ledger verbatim" test_upgrade_rpc_url_change_preserves_policy
+run_test "uninstall cleans upload-policy & ledger across active/restoring/off with boundary guards" test_uninstall_cleans_policy_all_states_and_guards
 
 printf '%d/%d passed\n' "$PASSED" "$TOTAL"
 [ "$FAILED" -eq 0 ]

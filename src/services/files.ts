@@ -5,15 +5,16 @@ export async function torrentInput(file: File): Promise<{ name: string; metainfo
     binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
   return { name: file.name, metainfo: btoa(binary) };
 }
-export function downloadJson(name: string, value: unknown) {
-  const url = URL.createObjectURL(
-    new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }),
-  );
+export function downloadText(name: string, content: string, mimeType = 'text/plain;charset=utf-8') {
+  const url = URL.createObjectURL(new Blob([content], { type: mimeType }));
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = name;
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+export function downloadJson(name: string, value: unknown) {
+  downloadText(name, JSON.stringify(value, null, 2), 'application/json');
 }
 export async function externalText(url: string): Promise<string> {
   const parsed = new URL(url);

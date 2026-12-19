@@ -49,6 +49,7 @@ import { deriveHelperBaseUrl, type RuntimeConfig } from '../services/config';
 import {
   HelperClient,
   HelperError,
+  hasHelperCapability,
   type BatchSubmitRequest,
   type HelperHealth,
   type HelperSettingsPatch,
@@ -58,6 +59,15 @@ import {
   type RelocationJobDetail,
   type RelocationJobSummary,
 } from '../services/helper';
+import {
+  filterManagedSessionPatch,
+  hasFilteredSessionFields,
+  isPolicyManagedPhase,
+  isPolicyManagedState,
+  type UploadPolicyAvailability,
+  type UploadPolicyPatchRequest,
+  type UploadPolicyResponse,
+} from '../domain/upload-policy';
 import {
   RELOCATION_LOCKED_METHODS,
   isActivePhase,
@@ -130,14 +140,36 @@ export const useAppStore = defineStore('application', () => {
     relocationJustFinished = ref(false),
     relocationJobDetails = shallowReactive(new Map<string, RelocationJobDetail>()),
     relocationPanelOpen = ref(false),
-    helperLoading = ref(false);
+    helperLoading = ref(false),
+    uploadPolicyAvailability = ref<UploadPolicyAvailability>('unknown'),
+    uploadPolicy = shallowRef<UploadPolicyResponse>(),
+    uploadPolicyError = ref(''),
+    uploadPolicyErrorCode = ref(''),
+    uploadPolicyLoading = ref(false),
+    uploadPolicySaving = ref(false),
+    uploadPolicyKnownManaged = ref(false),
+    uploadPolicyPanelVisible = ref(false);
   let helperClient: HelperClient | undefined,
     helperController = new AbortController(),
     helperProbeTimer: ReturnType<typeof setTimeout> | undefined,
     helperPollTimer: ReturnType<typeof setTimeout> | undefined,
     helperJustFinishedTimer: ReturnType<typeof setTimeout> | undefined,
+    uploadPolicyPollTimer: ReturnType<typeof setTimeout> | undefined,
     helperPolling = false,
-    helperSeenReady = false;
+    helperSeenReady = false,
+    uploadPolicyEverReady = false,
+    uploadPolicyRefreshing = false,
+    uploadPolicySeq = 0,
+    uploadPolicyMinSeq = 0;
+  const UPLOAD_POLICY_POLL_MS = 10_000;
+  const uploadPolicyManaged = computed(() =>
+    isPolicyManagedState({
+      policy: uploadPolicy.value,
+      knownManaged: uploadPolicyKnownManaged.value,
+      availability: uploadPolicyAvailability.value,
+      saving: uploadPolicySaving.value,
+    }),
+  );
   const activeBatchTotals = new Map<string, number>();
   const relocationLockedHashes = computed(
     () =>
@@ -195,6 +227,10 @@ export const useAppStore = defineStore('application', () => {
     if (helperJustFinishedTimer) clearTimeout(helperJustFinishedTimer);
     helperJustFinishedTimer = undefined;
   }
+  function stopUploadPolicyPollTimer() {
+    if (uploadPolicyPollTimer) clearTimeout(uploadPolicyPollTimer);
+    uploadPolicyPollTimer = undefined;
+  }
   function triggerJustFinished() {
     stopJustFinishedTimer();
     relocationJustFinished.value = true;
@@ -227,10 +263,15 @@ export const useAppStore = defineStore('application', () => {
     stopHelperProbeTimer();
     stopHelperPollTimer();
     stopJustFinishedTimer();
+    stopUploadPolicyPollTimer();
     helperController.abort();
     helperController = new AbortController();
     helperPolling = false;
     helperSeenReady = false;
+    uploadPolicyEverReady = false;
+    uploadPolicyRefreshing = false;
+    uploadPolicySeq++;
+    uploadPolicyMinSeq = uploadPolicySeq;
     activeBatchTotals.clear();
     helperState.value = 'absent';
     helperHealth.value = undefined;
@@ -247,6 +288,14 @@ export const useAppStore = defineStore('application', () => {
     relocationJobDetails.clear();
     relocationPanelOpen.value = false;
     helperLoading.value = false;
+    uploadPolicyAvailability.value = 'unknown';
+    uploadPolicy.value = undefined;
+    uploadPolicyError.value = '';
+    uploadPolicyErrorCode.value = '';
+    uploadPolicyLoading.value = false;
+    uploadPolicySaving.value = false;
+    uploadPolicyKnownManaged.value = false;
+    uploadPolicyPanelVisible.value = false;
   }
   function scheduleHelperProbe() {
     stopHelperProbeTimer();
@@ -256,13 +305,136 @@ export const useAppStore = defineStore('application', () => {
       !ready.value ||
       !helperClient ||
       document.hidden ||
-      (helperState.value !== 'ready' && helperState.value !== 'offline')
+      (helperState.value !== 'ready' &&
+        helperState.value !== 'offline' &&
+        uploadPolicyAvailability.value !== 'offline' &&
+        uploadPolicyAvailability.value !== 'upstream_unavailable')
     )
       return;
     const epoch = generation.value;
     helperProbeTimer = setTimeout(() => {
       void probeHelper(epoch);
     }, 60000);
+  }
+  function shouldPollUploadPolicy(): boolean {
+    if (
+      disposed ||
+      authenticationRequired.value ||
+      !ready.value ||
+      !helperClient ||
+      !uploadPolicyPanelVisible.value ||
+      document.hidden
+    ) {
+      return false;
+    }
+    return !['absent', 'unsupported', 'incompatible', 'unauthorized'].includes(
+      uploadPolicyAvailability.value,
+    );
+  }
+  function scheduleUploadPolicyPoll() {
+    stopUploadPolicyPollTimer();
+    if (!shouldPollUploadPolicy()) return;
+    const epoch = generation.value;
+    uploadPolicyPollTimer = setTimeout(async () => {
+      await refreshUploadPolicy(epoch);
+      scheduleUploadPolicyPoll();
+    }, UPLOAD_POLICY_POLL_MS);
+  }
+  function applyUploadPolicySnapshot(res: UploadPolicyResponse) {
+    uploadPolicy.value = res;
+    uploadPolicyAvailability.value = 'ready';
+    uploadPolicyEverReady = true;
+    uploadPolicyError.value = '';
+    uploadPolicyErrorCode.value = '';
+    uploadPolicyKnownManaged.value = isPolicyManagedPhase(res.phase);
+  }
+  function handleUploadPolicyReadError(e: unknown) {
+    if (e instanceof HelperError) {
+      if (e.kind === 'auth') {
+        uploadPolicyAvailability.value = 'unauthorized';
+        helperState.value = 'unauthorized';
+        uploadPolicyError.value = e.message;
+        uploadPolicyErrorCode.value = e.code ?? 'unauthorized';
+        return;
+      }
+      if (e.code === 'upstream_unavailable') {
+        uploadPolicyAvailability.value = 'upstream_unavailable';
+        uploadPolicyError.value = e.message;
+        uploadPolicyErrorCode.value = 'upstream_unavailable';
+        scheduleHelperProbe();
+        return;
+      }
+      if (e.status === 404 && !uploadPolicyEverReady) {
+        uploadPolicyAvailability.value = 'unsupported';
+        uploadPolicyError.value = e.message;
+        uploadPolicyErrorCode.value = e.code ?? 'not_found';
+        return;
+      }
+      uploadPolicyAvailability.value = 'offline';
+      uploadPolicyError.value = e.message;
+      uploadPolicyErrorCode.value = e.code ?? '';
+      scheduleHelperProbe();
+      return;
+    }
+    uploadPolicyAvailability.value = 'offline';
+    uploadPolicyError.value = errorMessage(e);
+    uploadPolicyErrorCode.value = '';
+    scheduleHelperProbe();
+  }
+  async function refreshUploadPolicy(
+    epoch = generation.value,
+  ): Promise<UploadPolicyResponse | undefined> {
+    if (disposed || authenticationRequired.value || !helperClient || epoch !== generation.value) {
+      return undefined;
+    }
+    if (uploadPolicyRefreshing) return uploadPolicy.value;
+    const reqSeq = ++uploadPolicySeq;
+    uploadPolicyRefreshing = true;
+    uploadPolicyLoading.value = true;
+    try {
+      const res = await helperClient.getUploadPolicy({ signal: helperController.signal });
+      if (disposed || epoch !== generation.value || reqSeq < uploadPolicyMinSeq) return undefined;
+      uploadPolicyMinSeq = reqSeq;
+      applyUploadPolicySnapshot(res);
+      return res;
+    } catch (e) {
+      if (e instanceof HelperError && e.kind === 'cancelled') return undefined;
+      if (disposed || epoch !== generation.value || reqSeq < uploadPolicyMinSeq) return undefined;
+      handleUploadPolicyReadError(e);
+      return undefined;
+    } finally {
+      uploadPolicyRefreshing = false;
+      if (!disposed && epoch === generation.value) {
+        uploadPolicyLoading.value = false;
+        scheduleUploadPolicyPoll();
+      }
+    }
+  }
+  function setUploadPolicyPanelVisible(visible: boolean) {
+    uploadPolicyPanelVisible.value = visible;
+    if (!visible) {
+      stopUploadPolicyPollTimer();
+      return;
+    }
+    if (
+      disposed ||
+      authenticationRequired.value ||
+      !ready.value ||
+      !helperClient ||
+      document.hidden
+    ) {
+      return;
+    }
+    if (
+      uploadPolicyAvailability.value === 'unknown' ||
+      uploadPolicyAvailability.value === 'offline' ||
+      uploadPolicyAvailability.value === 'upstream_unavailable'
+    ) {
+      void probeHelper(generation.value);
+    } else if (uploadPolicyAvailability.value === 'ready') {
+      void refreshUploadPolicy(generation.value);
+    }
+    scheduleUploadPolicyPoll();
   }
   function shouldPollHelper(): boolean {
     if (
@@ -316,22 +488,31 @@ export const useAppStore = defineStore('application', () => {
     if (disposed || authenticationRequired.value || epoch !== generation.value) return;
     if (!helperClient) {
       helperState.value = 'absent';
+      uploadPolicyAvailability.value = 'absent';
       return;
     }
     try {
       const result = await helperClient.probe({ signal: helperController.signal });
       if (disposed || epoch !== generation.value) return;
-      // When helper was already confirmed available and jobs are active, treat transient
-      // 502 (e.g. helper stopped behind nginx) as offline so the panel keeps its snapshot
-      // and resumes automatically once helper starts again.
+      // When helper was already confirmed available and jobs are active or upload policy was seen,
+      // treat transient 502 (e.g. helper stopped behind nginx) as offline so the panel keeps its
+      // snapshot and resumes automatically once helper starts again.
       if (
         result.state === 'absent' &&
-        (activeRelocationJobs.value.length > 0 || (helperSeenReady && relocationPanelOpen.value))
+        (activeRelocationJobs.value.length > 0 ||
+          (helperSeenReady && relocationPanelOpen.value) ||
+          uploadPolicyEverReady)
       ) {
         helperState.value = 'offline';
         helperError.value = result.error ?? '';
+        if (uploadPolicyEverReady) {
+          uploadPolicyAvailability.value = 'offline';
+          uploadPolicyError.value = result.error ?? '';
+          uploadPolicyErrorCode.value = result.errorCode ?? '';
+        }
         scheduleHelperProbe();
         scheduleHelperPoll();
+        scheduleUploadPolicyPoll();
         return;
       }
       helperState.value = result.state;
@@ -339,6 +520,34 @@ export const useAppStore = defineStore('application', () => {
       if (result.status) helperStatus.value = result.status;
       helperError.value = result.error ?? '';
       if (result.state === 'ready') helperSeenReady = true;
+      if (result.state === 'ready' || result.state === 'disabled') {
+        if (hasHelperCapability(result.status, 'upload-policy')) {
+          uploadPolicyEverReady = true;
+          uploadPolicyAvailability.value = 'ready';
+          await refreshUploadPolicy(epoch);
+        } else {
+          uploadPolicyAvailability.value = 'unsupported';
+          uploadPolicy.value = undefined;
+          uploadPolicyKnownManaged.value = false;
+          uploadPolicyError.value = '';
+          uploadPolicyErrorCode.value = '';
+        }
+      } else if (result.state === 'offline') {
+        uploadPolicyAvailability.value =
+          result.errorCode === 'upstream_unavailable' ? 'upstream_unavailable' : 'offline';
+        uploadPolicyError.value = result.error ?? '';
+        uploadPolicyErrorCode.value = result.errorCode ?? '';
+      } else {
+        uploadPolicyAvailability.value = result.state;
+        uploadPolicyError.value = result.error ?? '';
+        uploadPolicyErrorCode.value = result.errorCode ?? '';
+        if (
+          !uploadPolicyEverReady &&
+          (result.state === 'absent' || result.state === 'incompatible')
+        ) {
+          uploadPolicyKnownManaged.value = false;
+        }
+      }
       if (
         result.state === 'ready' ||
         (result.state === 'disabled' &&
@@ -359,10 +568,14 @@ export const useAppStore = defineStore('application', () => {
       if (disposed || epoch !== generation.value) return;
       helperState.value = 'offline';
       helperError.value = errorMessage(e);
+      uploadPolicyAvailability.value = 'offline';
+      uploadPolicyError.value = errorMessage(e);
+      uploadPolicyErrorCode.value = '';
     } finally {
       if (!disposed && epoch === generation.value) {
         scheduleHelperProbe();
         scheduleHelperPoll();
+        scheduleUploadPolicyPoll();
       }
     }
   }
@@ -612,6 +825,140 @@ export const useAppStore = defineStore('application', () => {
     }
     scheduleHelperPoll();
   }
+  async function updateUploadPolicy(
+    patch: UploadPolicyPatchRequest,
+  ): Promise<UploadPolicyResponse> {
+    if (!helperClient) throw new HelperError('network', 'Helper service unavailable');
+    if (uploadPolicySaving.value) {
+      throw new HelperError('api', 'Upload policy update already in progress', 409, 'in_progress');
+    }
+    const writeSeq = ++uploadPolicySeq;
+    uploadPolicyMinSeq = writeSeq;
+    uploadPolicySaving.value = true;
+    try {
+      const res = await helperClient.updateUploadPolicy(patch);
+      if (writeSeq >= uploadPolicyMinSeq) {
+        uploadPolicyMinSeq = writeSeq;
+        applyUploadPolicySnapshot(res);
+      }
+      if (ready.value) {
+        try {
+          session.value = await rpc.session();
+          lastSession = Date.now();
+        } catch {
+          // Best-effort session sync after policy write.
+        }
+      }
+      return res;
+    } catch (e) {
+      if (e instanceof HelperError) {
+        if (e.kind === 'auth') {
+          uploadPolicyAvailability.value = 'unauthorized';
+          helperState.value = 'unauthorized';
+          uploadPolicyError.value = e.message;
+          uploadPolicyErrorCode.value = e.code ?? 'unauthorized';
+        } else if (e.code === 'upstream_unavailable') {
+          uploadPolicyAvailability.value = 'upstream_unavailable';
+          uploadPolicyError.value = e.message;
+          uploadPolicyErrorCode.value = 'upstream_unavailable';
+          scheduleHelperProbe();
+        }
+      }
+      throw e;
+    } finally {
+      uploadPolicySaving.value = false;
+    }
+  }
+  async function enableUploadPolicyWithAltOverride(): Promise<{
+    policy: UploadPolicyResponse;
+    altDisableFailed: boolean;
+    altDisableError?: string;
+  }> {
+    if (!helperClient) throw new HelperError('network', 'Helper service unavailable');
+    if (uploadPolicySaving.value) {
+      throw new HelperError('api', 'Upload policy update already in progress', 409, 'in_progress');
+    }
+    const writeSeq = ++uploadPolicySeq;
+    uploadPolicyMinSeq = writeSeq;
+    uploadPolicySaving.value = true;
+    try {
+      // D6 step 1: helper takes over normal upload limit BEFORE alt-speed is disabled.
+      const policy = await helperClient.updateUploadPolicy({
+        enabled: true,
+        accept_alt_override: true,
+      });
+      if (writeSeq >= uploadPolicyMinSeq) {
+        uploadPolicyMinSeq = writeSeq;
+        applyUploadPolicySnapshot(policy);
+      }
+
+      // D6 step 2: dedicated explicit RPC entry to turn off alt-speed and its schedule.
+      try {
+        capture.invalidate('unsupported-action');
+        await rpc.call(
+          'session-set',
+          validateSessionPatch(
+            { 'alt-speed-time-enabled': false, 'alt-speed-enabled': false },
+            session.value!['rpc-version'],
+          ),
+        );
+        session.value = await rpc.session();
+        lastSession = Date.now();
+        // Trigger helper to immediately re-read Transmission instead of returning stale GET cache.
+        let finalPolicy = policy;
+        const syncSeq = ++uploadPolicySeq;
+        uploadPolicyMinSeq = syncSeq;
+        try {
+          const synced = await helperClient.updateUploadPolicy({ enabled: true });
+          if (syncSeq >= uploadPolicyMinSeq) {
+            uploadPolicyMinSeq = syncSeq;
+            applyUploadPolicySnapshot(synced);
+          }
+          finalPolicy = synced;
+        } catch {
+          scheduleUploadPolicyPoll();
+        }
+        return { policy: finalPolicy, altDisableFailed: false };
+      } catch (err) {
+        // Policy stays enabled (overridden by alt-speed); never roll back into unlimited upload.
+        const refreshed = await refreshUploadPolicy();
+        return {
+          policy: refreshed ?? policy,
+          altDisableFailed: true,
+          altDisableError: errorMessage(err),
+        };
+      }
+    } catch (e) {
+      if (e instanceof HelperError) {
+        if (e.kind === 'auth') {
+          uploadPolicyAvailability.value = 'unauthorized';
+          helperState.value = 'unauthorized';
+          uploadPolicyError.value = e.message;
+          uploadPolicyErrorCode.value = e.code ?? 'unauthorized';
+        } else if (e.code === 'upstream_unavailable') {
+          uploadPolicyAvailability.value = 'upstream_unavailable';
+          uploadPolicyError.value = e.message;
+          uploadPolicyErrorCode.value = 'upstream_unavailable';
+          scheduleHelperProbe();
+        }
+      }
+      throw e;
+    } finally {
+      uploadPolicySaving.value = false;
+    }
+  }
+  async function fetchUploadPolicyHistory(days = 90) {
+    if (!helperClient) throw new HelperError('network', 'Helper service unavailable');
+    return helperClient.getUploadPolicyHistory(days, { signal: helperController.signal });
+  }
+  async function fetchUploadPolicyAuditReport(hours = 48) {
+    if (!helperClient) throw new HelperError('network', 'Helper service unavailable');
+    return helperClient.getUploadPolicyAuditReport(hours, { signal: helperController.signal });
+  }
+  async function downloadUploadPolicyAuditLog(hours = 48) {
+    if (!helperClient) throw new HelperError('network', 'Helper service unavailable');
+    return helperClient.downloadUploadPolicyAudit(hours, { signal: helperController.signal });
+  }
   let rpc: RpcClient,
     controller = new AbortController(),
     detailController: AbortController | undefined;
@@ -830,13 +1177,24 @@ export const useAppStore = defineStore('application', () => {
     if (!disposed && ready.value && !authenticationRequired.value) {
       if (document.hidden) {
         stopHelperProbeTimer();
-      } else if (helperState.value === 'ready' || helperState.value === 'offline') {
-        void probeHelper(generation.value);
+        stopUploadPolicyPollTimer();
+      } else {
+        if (
+          helperState.value === 'ready' ||
+          helperState.value === 'offline' ||
+          uploadPolicyAvailability.value === 'offline' ||
+          uploadPolicyAvailability.value === 'upstream_unavailable'
+        ) {
+          void probeHelper(generation.value);
+        } else if (uploadPolicyPanelVisible.value && uploadPolicyAvailability.value === 'ready') {
+          void refreshUploadPolicy(generation.value);
+        }
       }
       if (!document.hidden && shouldPollHelper()) {
         void refreshActiveRelocationJobs(generation.value);
       }
       scheduleHelperPoll();
+      scheduleUploadPolicyPoll();
     }
   }
   function requestAuthentication() {
@@ -852,9 +1210,11 @@ export const useAppStore = defineStore('application', () => {
     stopTimer();
     stopHelperProbeTimer();
     stopHelperPollTimer();
+    stopUploadPolicyPollTimer();
     helperController.abort();
     helperController = new AbortController();
     helperPolling = false;
+    uploadPolicyRefreshing = false;
     controller.abort();
     detailController?.abort();
     controller = new AbortController();
@@ -1431,11 +1791,47 @@ export const useAppStore = defineStore('application', () => {
       releaseOperation(lock.token);
     }
   }
-  async function saveSession(patch: Record<string, unknown>) {
+  async function verifyUploadPolicyBeforeSave() {
+    if (!helperClient) return;
+    if (['absent', 'unsupported', 'incompatible'].includes(uploadPolicyAvailability.value)) {
+      return;
+    }
+    const epoch = generation.value;
+    if (uploadPolicyAvailability.value === 'unknown') {
+      await probeHelper(epoch);
+      return;
+    }
+    const reqSeq = ++uploadPolicySeq;
+    try {
+      const res = await helperClient.getUploadPolicy({ signal: helperController.signal });
+      if (disposed || epoch !== generation.value || reqSeq < uploadPolicyMinSeq) return;
+      uploadPolicyMinSeq = reqSeq;
+      applyUploadPolicySnapshot(res);
+    } catch (e) {
+      if (e instanceof HelperError && e.kind === 'cancelled') return;
+      if (disposed || epoch !== generation.value || reqSeq < uploadPolicyMinSeq) return;
+      handleUploadPolicyReadError(e);
+    }
+  }
+  async function saveSession(
+    patch: Record<string, unknown>,
+  ): Promise<{ applied: string[]; omitted: string[] }> {
+    if (hasFilteredSessionFields(patch) && !uploadPolicySaving.value) {
+      await verifyUploadPolicyBeforeSave();
+    }
+    const { filtered, omitted } = filterManagedSessionPatch(
+      patch,
+      uploadPolicySaving.value || uploadPolicyManaged.value,
+    );
+    const applied = Object.keys(filtered);
+    if (!applied.length) {
+      return { applied: [], omitted };
+    }
     capture.invalidate('unsupported-action');
-    await rpc.call('session-set', validateSessionPatch(patch, session.value!['rpc-version']));
+    await rpc.call('session-set', validateSessionPatch(filtered, session.value!['rpc-version']));
     session.value = await rpc.session();
     lastSession = Date.now();
+    return { applied, omitted };
   }
   async function diagnostic(
     method: 'port-test' | 'free-space' | 'blocklist-update',
@@ -1676,6 +2072,22 @@ export const useAppStore = defineStore('application', () => {
     clearFinishedRelocations,
     loadRelocationHistory,
     setRelocationPanelOpen,
+    uploadPolicyAvailability,
+    uploadPolicy,
+    uploadPolicyError,
+    uploadPolicyErrorCode,
+    uploadPolicyLoading,
+    uploadPolicySaving,
+    uploadPolicyKnownManaged,
+    uploadPolicyManaged,
+    uploadPolicyPanelVisible,
+    refreshUploadPolicy,
+    setUploadPolicyPanelVisible,
+    updateUploadPolicy,
+    enableUploadPolicyWithAltOverride,
+    fetchUploadPolicyHistory,
+    fetchUploadPolicyAuditReport,
+    downloadUploadPolicyAuditLog,
     initialize,
     connect,
     refresh,

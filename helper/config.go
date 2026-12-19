@@ -13,7 +13,7 @@ import (
 
 const (
 	serviceName = "twui-helper"
-	version     = "1.0.0"
+	version     = "1.1.0"
 	apiVersion  = 1
 	apiPrefix   = "/transmission/helper/v1"
 

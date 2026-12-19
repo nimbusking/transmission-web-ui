@@ -1,3 +1,10 @@
+import type {
+  AuditReport,
+  UploadPolicyHistoryResponse,
+  UploadPolicyPatchRequest,
+  UploadPolicyResponse,
+} from '../domain/upload-policy';
+
 export type HelperState =
   'absent' | 'offline' | 'unauthorized' | 'incompatible' | 'disabled' | 'ready';
 
@@ -24,9 +31,14 @@ export interface HelperSettings {
 export type HelperSettingsPatch = Partial<HelperSettings>;
 
 export interface HelperStatus extends HelperHealth, HelperSettings {
+  capabilities?: string[];
   roots: HelperRootStatus[];
   active_jobs: number;
   attention_jobs: number;
+}
+
+export function hasHelperCapability(status: HelperStatus | undefined, capability: string): boolean {
+  return Array.isArray(status?.capabilities) && status.capabilities.includes(capability);
 }
 
 export type PreflightRoute = 'helper' | 'native_same_fs' | 'unsupported';
@@ -181,6 +193,7 @@ export interface HelperProbeResult {
   health?: HelperHealth;
   status?: HelperStatus;
   error?: string;
+  errorCode?: string;
 }
 
 export type HelperErrorKind =
@@ -247,11 +260,11 @@ export class HelperClient {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
   }
 
-  private async request<T>(
+  private async requestRaw(
     method: 'GET' | 'POST' | 'PUT',
     path: string,
     options: HelperRequestOptions & { body?: unknown; auth?: boolean } = {},
-  ): Promise<T> {
+  ): Promise<{ raw: string; status: number }> {
     const controller = new AbortController();
     let timedOut = false;
     const abort = () => controller.abort(options.signal?.reason);
@@ -302,11 +315,7 @@ export class HelperClient {
           response.status,
         );
       }
-      try {
-        return JSON.parse(raw) as T;
-      } catch {
-        throw new HelperError('protocol', 'Invalid JSON response from helper', response.status);
-      }
+      return { raw, status: response.status };
     } catch (error) {
       if (error instanceof HelperError) throw error;
       if (controller.signal.aborted) {
@@ -319,6 +328,19 @@ export class HelperClient {
     } finally {
       clearTimeout(timeout);
       options.signal?.removeEventListener('abort', abort);
+    }
+  }
+
+  private async request<T>(
+    method: 'GET' | 'POST' | 'PUT',
+    path: string,
+    options: HelperRequestOptions & { body?: unknown; auth?: boolean } = {},
+  ): Promise<T> {
+    const { raw, status } = await this.requestRaw(method, path, options);
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      throw new HelperError('protocol', 'Invalid JSON response from helper', status);
     }
   }
 
@@ -426,6 +448,50 @@ export class HelperClient {
     );
   }
 
+  getUploadPolicy(options?: HelperRequestOptions): Promise<UploadPolicyResponse> {
+    return this.request<UploadPolicyResponse>('GET', '/upload-policy', options);
+  }
+
+  updateUploadPolicy(
+    patch: UploadPolicyPatchRequest,
+    options?: HelperRequestOptions,
+  ): Promise<UploadPolicyResponse> {
+    return this.request<UploadPolicyResponse>('PUT', '/upload-policy', {
+      timeoutMs: HELPER_HEAVY_TIMEOUT_MS,
+      ...options,
+      body: patch,
+    });
+  }
+
+  getUploadPolicyHistory(
+    days = 90,
+    options?: HelperRequestOptions,
+  ): Promise<UploadPolicyHistoryResponse> {
+    const params = new URLSearchParams({ days: String(days) });
+    return this.request<UploadPolicyHistoryResponse>(
+      'GET',
+      `/upload-policy/history?${params.toString()}`,
+      options,
+    );
+  }
+
+  getUploadPolicyAuditReport(hours = 48, options?: HelperRequestOptions): Promise<AuditReport> {
+    const params = new URLSearchParams({ hours: String(hours) });
+    return this.request<AuditReport>('GET', `/upload-policy/audit/report?${params.toString()}`, {
+      timeoutMs: HELPER_HEAVY_TIMEOUT_MS,
+      ...options,
+    });
+  }
+
+  async downloadUploadPolicyAudit(hours = 48, options?: HelperRequestOptions): Promise<string> {
+    const params = new URLSearchParams({ hours: String(hours) });
+    const { raw } = await this.requestRaw('GET', `/upload-policy/audit?${params.toString()}`, {
+      timeoutMs: HELPER_HEAVY_TIMEOUT_MS,
+      ...options,
+    });
+    return raw;
+  }
+
   async probe(options?: HelperRequestOptions): Promise<HelperProbeResult> {
     let rawHealth: unknown;
     try {
@@ -469,15 +535,15 @@ export class HelperClient {
       if (error instanceof HelperError) {
         if (error.kind === 'cancelled') throw error;
         if (error.status === 401 || error.status === 403 || error.kind === 'auth') {
-          return { state: 'unauthorized', health, error: error.message };
+          return { state: 'unauthorized', health, error: error.message, errorCode: error.code };
         }
         if (
           (error.status === 404 || error.status === 502) &&
           error.code !== 'upstream_unavailable'
         ) {
-          return { state: 'absent', health, error: error.message };
+          return { state: 'absent', health, error: error.message, errorCode: error.code };
         }
-        return { state: 'offline', health, error: error.message };
+        return { state: 'offline', health, error: error.message, errorCode: error.code };
       }
       return {
         state: 'offline',

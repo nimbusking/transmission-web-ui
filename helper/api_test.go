@@ -69,7 +69,7 @@ func TestHealthEndpointMinimal(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("health must expose strictly 3 fields, got %v", got)
 	}
-	if got["service"] != "twui-helper" || got["version"] != "1.0.0" || got["api"] != float64(1) {
+	if got["service"] != "twui-helper" || got["version"] != "1.1.0" || got["api"] != float64(1) {
 		t.Fatalf("unexpected health payload: %v", got)
 	}
 }

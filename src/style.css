@@ -1406,3 +1406,308 @@ button:disabled {
     margin: 0 16px 8px;
   }
 }
+.settings-bool-field,
+.settings-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.upload-policy-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 16px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.upload-policy-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.upload-policy-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.upload-policy-title-group h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.upload-policy-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.upload-policy-switches {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--subtle);
+}
+.upload-policy-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.upload-policy-switch-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.upload-policy-subhint {
+  display: block;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.upload-policy-live-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--subtle);
+}
+.upload-policy-live-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.upload-policy-live-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.upload-policy-live-speed {
+  font-size: 18px;
+  font-weight: 700;
+}
+.upload-policy-live-speed--danger {
+  color: var(--danger, #d03050);
+}
+.upload-policy-live-reason {
+  font-size: 13px;
+}
+.upload-policy-live-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12px;
+}
+.upload-policy-inline-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.upload-policy-windows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.upload-policy-windows-title {
+  font-size: 12px;
+}
+.upload-policy-windows-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+.upload-policy-window-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--subtle);
+  min-width: 0;
+}
+.upload-policy-window-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.upload-policy-collapse {
+  margin-top: 2px;
+}
+.upload-policy-advanced {
+  gap: 12px;
+}
+.upload-policy-field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px 12px;
+}
+.upload-policy-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  min-width: 0;
+}
+.upload-policy-rule-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  min-width: 0;
+}
+.upload-policy-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.upload-policy-slot-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(60px, 1fr)) auto;
+  gap: 6px;
+  align-items: end;
+}
+.upload-policy-slot-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  min-width: 0;
+}
+.upload-policy-error-list {
+  margin: 0;
+  padding-left: 18px;
+}
+.upload-policy-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.upload-policy-range-select {
+  width: 140px;
+  max-width: 100%;
+}
+.upload-policy-loading {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0;
+}
+.upload-policy-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.upload-policy-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.upload-policy-table th,
+.upload-policy-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+.upload-policy-table th {
+  color: var(--muted);
+  font-weight: 600;
+}
+.upload-policy-report {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.upload-policy-report-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--subtle);
+}
+.upload-policy-verdict-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.upload-policy-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px 12px;
+  margin: 0;
+}
+.upload-policy-metrics-grid dt {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.upload-policy-metrics-grid dd {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.upload-policy-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.upload-policy-check-item {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.upload-policy-check-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.upload-policy-check-name {
+  font-weight: 600;
+  font-size: 13px;
+}
+.upload-policy-check-meta {
+  font-size: 12px;
+}
+.upload-policy-anomalies {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .upload-policy-windows-grid,
+  .upload-policy-field-grid,
+  .upload-policy-metrics-grid {
+    grid-template-columns: 1fr;
+  }
+  .upload-policy-slot-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

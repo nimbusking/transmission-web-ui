@@ -19,6 +19,8 @@ Releases contain complete static HTML, JavaScript, and CSS. Deployment requires 
 
 Version 2.2.1 adds `twui-helper`, an optional Synology DSM package for background relocation: changing a save location across volumes or to a USB drive copies files in the background, so Transmission and the web page no longer freeze. See [Synology background relocation package](#helper-install).
 
+Version 2.3.0 adds **smart upload limits**: `twui-helper` adjusts the Transmission upload limit by usage and time of day to reduce long periods of high-speed upload. See [smart upload limits](docs/upload-policy.md) (Chinese). It cannot guarantee that an ISP will not throttle the line.
+
 Version 2.1.0 adds local browser diagnostics, manual JSON export, and scoped offline failure replay. See the [collection, storage, and replay guide](docs/diagnostics.md) (Chinese). No logging server is required. A [user troubleshooting checklist](docs/diagnostics-self-check.md) (Chinese) covers self-checks and issue reporting.
 
 ## Contents
@@ -41,26 +43,27 @@ Version 2.1.0 adds local browser diagnostics, manual JSON export, and scoped off
 
 **Since** is the first public release that includes the feature. Versions that were never published separately are folded into the next public release; see [Release milestones](docs/milestones.en.md).
 
-| Area                                                      | Capabilities                                                                                                                                                                                                                  | Since |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| Torrent management                                        | Add torrent files, URLs, and magnet links; start, pause, remove, verify, move, and manage queues                                                                                                                              | 2.0.0 |
-| Browsing                                                  | Status, directory, and label filters; multi-keyword name search; sorting, pagination, virtual tables, and configurable columns                                                                                                | 2.0.0 |
-| Details                                                   | Overview, files, Trackers, Peers, piece completion canvas, and live task state                                                                                                                                                | 2.0.0 |
-| Files                                                     | Search, sort, paginate, filter paths, and set wanted/skipped files and priorities                                                                                                                                             | 2.0.0 |
-| Trackers                                                  | Add, edit, remove, and bulk-replace URLs with version-aware group support                                                                                                                                                     | 2.0.0 |
-| Existing-data matching                                    | Locate and verify existing files for paused torrents with complete metadata; logs and explicit recovery after interruption                                                                                                    | 2.0.0 |
-| Settings and data                                         | Transmission settings, directory dictionary, user labels, selective configuration exchange, and legacy migration                                                                                                              | 2.0.0 |
-| Appearance and languages                                  | Workbench / Console / Studio / Focus layouts; Modern / Metro / Material / Cupertino skins; light/dark modes; Chinese, English, and legacy locale fallback                                                                     | 2.0.0 |
-| Connection status                                         | Automatic/manual refresh, stale-state indicators, global transfer speeds, and free space on the default download filesystem                                                                                                   | 2.0.0 |
-| Deployment                                                | Offline static packages, Synology integration, Docker support, backups, version switching, and restore                                                                                                                        | 2.0.0 |
-| In-page login                                             | With the Synology login entry, sign in on the page with Transmission credentials; the original RPC moves to port 9093                                                                                                         | 2.0.0 |
-| Login refresh recovery                                    | Reloading a signed-in page restores the workspace directly and re-authenticates in the background                                                                                                                             | 2.1.3 |
-| Local diagnostics and offline replay                      | Local browser recording, manual export of logs and failure fragments, scoped offline replay; no logging server needed                                                                                                         | 2.1.3 |
-| Status categories                                         | Errors and warnings shown separately, paused as its own category (six mutually exclusive categories since 2.1.6; verifying torrents grouped under Verifying since 2.1.7)                                                      | 2.1.3 |
-| Restart-free upgrades                                     | Upgrading or restoring the UI on an attached Synology setup does not restart Transmission                                                                                                                                     | 2.1.3 |
-| Download queue counts                                     | The Downloading entry shows total, downloading, and queued counts                                                                                                                                                             | 2.1.6 |
-| Searchable directory picker                               | Directory fields in Add, Change location, and Settings search the server default, the directory dictionary, and existing transfer directories; manual entry still works                                                       | 2.2.1 |
-| Background cross-volume relocation (optional DSM package) | With `twui-helper`, copy and switch torrents across volumes or to USB drives in the background without blocking Transmission; a relocation panel shows progress, keeps problems until acknowledged, and pages through history | 2.2.1 |
+| Area                                                      | Capabilities                                                                                                                                                                                                                   | Since |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- |
+| Torrent management                                        | Add torrent files, URLs, and magnet links; start, pause, remove, verify, move, and manage queues                                                                                                                               | 2.0.0 |
+| Browsing                                                  | Status, directory, and label filters; multi-keyword name search; sorting, pagination, virtual tables, and configurable columns                                                                                                 | 2.0.0 |
+| Details                                                   | Overview, files, Trackers, Peers, piece completion canvas, and live task state                                                                                                                                                 | 2.0.0 |
+| Files                                                     | Search, sort, paginate, filter paths, and set wanted/skipped files and priorities                                                                                                                                              | 2.0.0 |
+| Trackers                                                  | Add, edit, remove, and bulk-replace URLs with version-aware group support                                                                                                                                                      | 2.0.0 |
+| Existing-data matching                                    | Locate and verify existing files for paused torrents with complete metadata; logs and explicit recovery after interruption                                                                                                     | 2.0.0 |
+| Settings and data                                         | Transmission settings, directory dictionary, user labels, selective configuration exchange, and legacy migration                                                                                                               | 2.0.0 |
+| Appearance and languages                                  | Workbench / Console / Studio / Focus layouts; Modern / Metro / Material / Cupertino skins; light/dark modes; Chinese, English, and legacy locale fallback                                                                      | 2.0.0 |
+| Connection status                                         | Automatic/manual refresh, stale-state indicators, global transfer speeds, and free space on the default download filesystem                                                                                                    | 2.0.0 |
+| Deployment                                                | Offline static packages, Synology integration, Docker support, backups, version switching, and restore                                                                                                                         | 2.0.0 |
+| In-page login                                             | With the Synology login entry, sign in on the page with Transmission credentials; the original RPC moves to port 9093                                                                                                          | 2.0.0 |
+| Login refresh recovery                                    | Reloading a signed-in page restores the workspace directly and re-authenticates in the background                                                                                                                              | 2.1.3 |
+| Local diagnostics and offline replay                      | Local browser recording, manual export of logs and failure fragments, scoped offline replay; no logging server needed                                                                                                          | 2.1.3 |
+| Status categories                                         | Errors and warnings shown separately, paused as its own category (six mutually exclusive categories since 2.1.6; verifying torrents grouped under Verifying since 2.1.7)                                                       | 2.1.3 |
+| Restart-free upgrades                                     | Upgrading or restoring the UI on an attached Synology setup does not restart Transmission                                                                                                                                      | 2.1.3 |
+| Download queue counts                                     | The Downloading entry shows total, downloading, and queued counts                                                                                                                                                              | 2.1.6 |
+| Searchable directory picker                               | Directory fields in Add, Change location, and Settings search the server default, the directory dictionary, and existing transfer directories; manual entry still works                                                        | 2.2.1 |
+| Background cross-volume relocation (optional DSM package) | With `twui-helper`, copy and switch torrents across volumes or to USB drives in the background without blocking Transmission; a relocation panel shows progress, keeps problems until acknowledged, and pages through history  | 2.2.1 |
+| Smart upload limits (optional DSM package)                | With `twui-helper` 1.1.0, adjust the upload limit automatically by hour, time of day, sustained speed, rolling 24 hours, consecutive days, and rolling 30 days; includes usage history, an audit log, and an acceptance report | 2.3.0 |
 
 <a id="screenshots"></a>
 
@@ -144,7 +147,7 @@ Use the **Release attachment**, which embeds the complete offline package. The s
 
 **Synology login page and helper route:** Starting with `2.0.0-installer.5`, the default `--login-page auto` uses DSM's system nginx for supported SynoCommunity 4.1.4-32 / 4.1.5-33 installations originally using port 9091 with authentication enabled. The browser entry stays on 9091 and RPC moves to 9093; existing credentials are retained. Starting with `2.2.1`, the login entry template upgrades to v2 (adding the same-origin `/transmission/helper/` route); re-running the installer upgrades existing v1 entries automatically and rolls back to v1 on failure. Docker does not receive this login proxy automatically. See the [integrated installer guide](docs/integrated-installer.md) for details (Chinese).
 
-**Optional DSM background relocation package (SPK):** Starting with 2.2.1, GitHub Releases also include the `twui-helper` SPK (currently `twui-helper-1.0.0-0003-x86_64.spk`, shipped with 2.2.2). The integrated installer does not install it; see the next section.
+**Optional DSM background relocation package (SPK):** Starting with 2.2.1, GitHub Releases also include the `twui-helper` SPK (currently `twui-helper-1.1.0-0004-x86_64.spk`, shipped with 2.3.0). The integrated installer does not install it; see the next section.
 
 <a id="helper-install"></a>
 
@@ -161,10 +164,10 @@ Use the **Release attachment**, which embeds the complete offline package. The s
 **Installation:**
 
 1. **Upgrade the integrated installer to 2.2.1 or later** (previous section). A v1 login entry is upgraded to v2 in the same run and rolled back automatically on failure; an existing v2 entry needs no Transmission restart.
-2. Download `twui-helper-1.0.0-0003-x86_64.spk` and its `.sha256` from [Releases](https://github.com/nimbusking/transmission-web-ui/releases) and verify:
+2. Download `twui-helper-1.1.0-0004-x86_64.spk` and its `.sha256` from [Releases](https://github.com/nimbusking/transmission-web-ui/releases) and verify:
 
    ```sh
-   sha256sum -c twui-helper-1.0.0-0003-x86_64.spk.sha256
+   sha256sum -c twui-helper-1.1.0-0004-x86_64.spk.sha256
    ```
 
 3. Open DSM **Package Center → Manual Install** and upload the `.spk`. It is an unsigned third-party package; DSM shows a warning, so confirm after checking the SHA256.
@@ -447,7 +450,7 @@ Detailed references below are currently maintained in Chinese. This English READ
 - [Integrated installer options and restore](docs/integrated-installer.md)
 - [Synology packages and containers](docs/synology.md)
 - [Synology helper service and background relocation](docs/helper.md) · [twui-helper technical guide](helper/README.md)
-- Release notes: [2.2.2](docs/release-2.2.2.md) · [2.2.1](docs/release-2.2.1.md) · [2.1.3](docs/release-2.1.3.md) · [2.1.2](docs/release-2.1.2.md) · [2.1.1](docs/release-2.1.1.md) · [2.1.0](docs/release-2.1.0.md); full history in [Release milestones](docs/milestones.en.md)
+- Release notes: [2.3.0](docs/release-2.3.0.md) · [2.2.2](docs/release-2.2.2.md) · [2.2.1](docs/release-2.2.1.md) · [2.1.3](docs/release-2.1.3.md) · [2.1.2](docs/release-2.1.2.md) · [2.1.1](docs/release-2.1.1.md) · [2.1.0](docs/release-2.1.0.md); full history in [Release milestones](docs/milestones.en.md)
 - [Local diagnostics and replay](docs/diagnostics.md) · [User troubleshooting checklist](docs/diagnostics-self-check.md)
 - [Migration and storage semantics](docs/migration.md)
 - [Architecture](docs/architecture.md) · [Theme design](docs/theme-design.md)

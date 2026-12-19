@@ -26,7 +26,7 @@
 | `  --with-3.00` | 将 Transmission 3.00 加入本次回归矩阵 |
 | `  --keep-lab` | 回归结束后保留 lab 容器（默认自动 `npm run lab:down`） |
 | `npm run regress:preflight` | 独立运行环境预检（只检查，不修改系统、不执行 sudo；支持 `--pull` 拉取/构建缺失镜像、`--allow-running-lab`、`--json <路径>`） |
-| `npm run accept:nas -- --url <url> [--expect <x.y.z>]` | NAS 实机验收：`--url` 必填（如 `http://<NAS地址>:9091`），`--expect` 为期望 UI 版本（默认取 `package.json` 的 `version`） |
+| `npm run accept:nas -- --url <url> [--expect <x.y.z>] [--audit-hours <1..720>]` | NAS 实机验收：`--url` 必填（如 `http://<NAS地址>:9091`），`--expect` 为期望 UI 版本（默认取 `package.json` 的 `version`）；`--audit-hours` 只读检查智能上传限流的审计报告，写明后取不到报告即失败，不写时默认 48 小时且允许跳过，见[智能上传限流](upload-policy.md) |
 
 - 失败排查：各阶段完整日志位于 `artifacts/regression/<x.y.z>/logs/`，浏览器 trace 与原始 JSON 位于 `artifacts/regression/<x.y.z>/`（均不入库），失败摘录汇总在 `REPORT.md`。
 - 本机自测验收脚本本身时，可在本地 lab 上运行 `node scripts/accept-nas-selftest.mjs`。
