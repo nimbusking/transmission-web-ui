@@ -2,7 +2,7 @@
 
 [简体中文](helper.md) | **English**
 
-Back to [README](../README.en.md). Available since Web UI 2.2.1. The same package also provides smart upload limits since 1.1.0; see the [smart upload limits guide](upload-policy.md) (Chinese).
+Back to [README](../README.en.md). Available since Web UI 2.2.1. The same package also provides smart upload limits since 1.1.0; see the [smart upload limits guide](upload-policy.en.md).
 
 When Transmission's own "change location + move files" crosses volumes or targets a USB drive, Transmission copies all the data internally in one go. The whole daemon stops responding and the web page is unusable, possibly for minutes with large files. `twui-helper` is a separate DSM package: the web page only starts relocations and shows progress, and the package copies, verifies, switches the location, and deletes the source in the background. On a DS923+, Transmission's slowest response while relocating 1 GiB to a USB NTFS drive was 39 ms; a native move of 5 GiB to the same drive froze Transmission for 54 seconds.
 
