@@ -17,7 +17,7 @@ Releases contain complete static HTML, JavaScript, and CSS. Deployment requires 
 
 [Download releases](https://github.com/nimbusking/transmission-web-ui/releases) · [Report an issue](https://github.com/nimbusking/transmission-web-ui/issues) · [Project blog](https://nimbusk.cc)
 
-Latest release **2.3.0** adds [smart upload limits](docs/upload-policy.md) (Chinese). See [release milestones](docs/milestones.en.md) for the full history.
+Latest release **2.3.0** adds [smart upload limits](docs/upload-policy.en.md). See [release milestones](docs/milestones.en.md) for the full history.
 
 ## Contents
 
@@ -59,7 +59,7 @@ Latest release **2.3.0** adds [smart upload limits](docs/upload-policy.md) (Chin
 | Download queue counts                                     | The Downloading entry shows total, downloading, and queued counts                                                                                                        | 2.1.6 |
 | Searchable directory picker                               | Directory fields in Add, Change location, and Settings search the server default, the directory dictionary, and existing transfer directories; manual entry still works  | 2.2.1 |
 | Background cross-volume relocation (optional DSM package) | Copy and switch torrents across volumes or to USB drives in the background without blocking Transmission; see the [guide](docs/helper.en.md)                             | 2.2.1 |
-| Smart upload limits (optional DSM package)                | Adjust the upload limit by usage and time of day, with an audit log and acceptance report; see the [guide](docs/upload-policy.md) (Chinese)                              | 2.3.0 |
+| Smart upload limits (optional DSM package)                | Adjust the upload limit by usage and time of day, with an audit log and acceptance report; see the [guide](docs/upload-policy.en.md)                                     | 2.3.0 |
 
 <a id="screenshots"></a>
 
@@ -149,10 +149,10 @@ Use the **Release attachment**, which embeds the complete offline package. The s
 
 `twui-helper` is a separate DSM package for features that must keep running on the NAS. Everything else works without it.
 
-| Feature                            | Documentation                                                         |
-| ---------------------------------- | --------------------------------------------------------------------- |
-| Background cross-volume relocation | [Installation, permissions, and usage](docs/helper.en.md)             |
-| Smart upload limits                | [Usage, rules, logs, and acceptance](docs/upload-policy.md) (Chinese) |
+| Feature                            | Documentation                                                  |
+| ---------------------------------- | -------------------------------------------------------------- |
+| Background cross-volume relocation | [Installation, permissions, and usage](docs/helper.en.md)      |
+| Smart upload limits                | [Usage, rules, logs, and acceptance](docs/upload-policy.en.md) |
 
 It requires DSM 7.0 or later on x86_64 and the Synology login entry set up by the installer above; Docker and non-Synology Linux are not supported. Download the SPK from [Releases](https://github.com/nimbusking/transmission-web-ui/releases) and install it manually in Package Center, following the [installation steps](docs/helper.en.md#install).
 
@@ -190,7 +190,7 @@ Set the following through your service's supported persistent configuration mech
 TRANSMISSION_WEB_HOME=/your/persistent/path/transmission-web-ui/current
 ```
 
-Restart Transmission using its normal service manager and open `http://<host>:<web-port>/transmission/web/`. The standalone `install.sh` manages resources only; it does not configure or restart the service. For SynoCommunity packages, prefer integrated installation; see [Synology deployment](docs/synology.md) for XDG integration details.
+Restart Transmission using its normal service manager and open `http://<host>:<web-port>/transmission/web/`. The standalone `install.sh` manages resources only; it does not configure or restart the service. For SynoCommunity packages, prefer integrated installation; see [Synology deployment](docs/synology.md) (Chinese) for XDG integration details.
 
 ### 5. Upgrade, rollback, and restore
 
@@ -208,7 +208,7 @@ Restart Transmission using its normal service manager and open `http://<host>:<w
   sh install.sh --prefix /your/persistent/path/transmission-web-ui --rollback 2.0.0
   ```
 
-Refresh the browser after switching versions. Restoring static resources does not undo torrent operations or server setting changes. Export browser preferences and labels separately through the UI. Restore the original Web integration before uninstalling; see [deployment details](docs/deployment.md).
+Refresh the browser after switching versions. Restoring static resources does not undo torrent operations or server setting changes. Export browser preferences and labels separately through the UI. Restore the original Web integration before uninstalling; see [deployment details](docs/deployment.md) (Chinese).
 
 ### 6. Reverse proxy and runtime configuration
 
@@ -224,7 +224,7 @@ Proxy static resources and RPC POST requests, preserve request/response `X-Trans
 }
 ```
 
-`app-config.json` lives in the Web root. Refresh intervals range from 2000 to 300000 milliseconds. Cross-origin RPC URLs and embedded credentials are rejected. See [deployment details](docs/deployment.md) for proxy and login configuration.
+`app-config.json` lives in the Web root. Refresh intervals range from 2000 to 300000 milliseconds. Cross-origin RPC URLs and embedded credentials are rejected. See [deployment details](docs/deployment.md) (Chinese) for proxy and login configuration.
 
 <a id="usage"></a>
 
@@ -278,7 +278,7 @@ Settings are organized into basic, network, bandwidth, schedule, directory dicti
 - Choose or type the default and incomplete download directories. In the directory dictionary, append paths from the dropdown or paste one per line. Script fields suggest only script files already configured on the server.
 - User labels have names, descriptions, colors, and torrent associations. Deleting a label does not remove torrents.
 - Import/export at the bottom lets you select UI preferences, directories, labels and associations, or Transmission settings. Exports contain saved values.
-- Preview imports first. Server settings are unselected by default and require a separate difference review and confirmation. See [migration details](docs/migration.md) for legacy formats.
+- Preview imports first. Server settings are unselected by default and require a separate difference review and confirmation. See [migration details](docs/migration.md) (Chinese) for legacy formats.
 
 Preferences and labels live in browser IndexedDB, scoped by RPC address. Export from the old entry before changing browser, domain, port, or entry point, then import at the new entry.
 
@@ -290,7 +290,7 @@ Automatic refresh defaults to five seconds and can be adjusted or disabled; use 
 
 ### 8. Optional Synology package features
 
-With the [optional package](#helper-install) installed, you can use [background relocation](docs/helper.en.md#usage) and [smart upload limits](docs/upload-policy.md) (Chinese).
+With the [optional package](#helper-install) installed, you can use [background relocation](docs/helper.en.md#usage) and [smart upload limits](docs/upload-policy.en.md).
 
 <a id="architecture"></a>
 
@@ -361,7 +361,7 @@ npm run package:nas -- --version 2.1.3-status.2
 
 Run on a Linux / WSL development computer with Node.js >=22.12, GNU tar and POSIX sh. The script runs unit tests, installer regression tests, the production build, packaging and SHA256 verification. Output defaults to `artifacts/nas-<version>/`; use `--output-dir <directory>` to override it (relative to the repository root). The directory must be empty or absent. Upload `install-transmission-web-ui.sh` and its `.sha256` to the NAS and follow the installation instructions above. The archive version identifies installation and rollback; it does not change the UI version in `package.json`. Choose a new version for each deployment because the installer rejects overwriting an installed version.
 
-For the development-only [old/new UI comparison environment](docs/local-comparison.md), supply historical Web assets via `TWUI_LEGACY_WEB_ROOT` before running `npm run compare:up`. See [validation documentation](docs/validation.md) for setup and evidence. Do not build and test the same `dist/` concurrently. Generating release files locally does not publish a GitHub Release.
+For the development-only [old/new UI comparison environment](docs/local-comparison.md) (Chinese), supply historical Web assets via `TWUI_LEGACY_WEB_ROOT` before running `npm run compare:up`. See [validation documentation](docs/validation.md) (Chinese) for setup and evidence. Do not build and test the same `dist/` concurrently. Generating release files locally does not publish a GitHub Release.
 
 <a id="faq"></a>
 
@@ -384,12 +384,12 @@ For the development-only [old/new UI comparison environment](docs/local-comparis
 
 ## Documentation and license
 
-Detailed references below are currently maintained in Chinese. This English README includes the installation and user manuals directly.
+Detailed references below are currently maintained in Chinese, except the background relocation guide, the smart upload limits guide, and the release milestones. This English README includes the installation and user manuals directly.
 
 - [Deployment, upgrades, uninstall, and reverse proxy](docs/deployment.md)
 - [Integrated installer options and restore](docs/integrated-installer.md)
 - [Synology packages and containers](docs/synology.md)
-- Optional Synology package: [background relocation](docs/helper.en.md) · [smart upload limits](docs/upload-policy.md) · [smart upload limits architecture](docs/upload-policy-architecture.md) · [package technical guide](helper/README.md)
+- Optional Synology package: [background relocation](docs/helper.en.md) · [smart upload limits](docs/upload-policy.en.md) · [smart upload limits architecture](docs/upload-policy-architecture.md) · [package technical guide](helper/README.md)
 - [Release milestones](docs/milestones.en.md) (with release notes for each version)
 - [Local diagnostics and replay](docs/diagnostics.md) · [User troubleshooting checklist](docs/diagnostics-self-check.md)
 - [Migration and storage semantics](docs/migration.md)
