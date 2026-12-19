@@ -44,6 +44,6 @@
 ## 4. 文档与发布
 
 - [x] 4.1 Claude 更新 helper、README、NAS 验收和发布说明。
-- [ ] 4.2 更新版本与 SPK，运行 `npm run regress -- --version 2.3.0 --release`。
+- [x] 4.2 更新版本与 SPK，运行 `npm run regress -- --version 2.3.0 --release`。
 - [ ] 4.3 用户在 NAS 上安装，至少运行 48 小时，期间无需盯守；结束后运行 `npm run accept:nas` 查看审计报告，再核对关闭后的恢复。
 - [ ] 4.4 用户确认后再提交发布。

@@ -2,7 +2,7 @@
 
 `twui-helper` 是 Transmission Web UI 的可选 DSM 套件，从 Web UI 2.2.1 开始提供，当前构建 `1.1.0-0004` 随 2.3.0 发布。Transmission 原生的跨盘移动会阻塞整个 daemon；它把这类移动交给套件在后台完成，迁移期间 Transmission 和网页照常响应。
 
-1.1.0 起它还负责智能上传限流：按用量和时段持续调整 Transmission 的上传限速，使用说明见 [docs/upload-policy.md](../docs/upload-policy.md)，设计与公式见 `openspec/changes/add-smart-upload-policy/design.md`。
+1.1.0 起它还负责智能上传限流：按用量和时段持续调整 Transmission 的上传限速，使用说明见 [docs/upload-policy.md](../docs/upload-policy.md)，架构与公式见 [docs/upload-policy-architecture.md](../docs/upload-policy-architecture.md)。
 
 本文是面向维护者的完整说明：安装、架构、与 Transmission 和 Web UI 的交互、技术实现。日常使用、预检原因代码、排障和 NAS 验收清单见 [docs/helper.md](../docs/helper.md)。
 
@@ -134,15 +134,7 @@ flowchart LR
 | `POST /relocations/clear`          | 删除已结束且无需处理的记录，返回 `{removed}`；未确认的异常保留                                             |
 | `POST /diagnostics/roots`          | 根目录诊断（真实路径、文件系统类型、权限）                                                                 |
 
-智能上传限流接口（1.1.0 起，`capabilities` 含 `upload-policy` 时可用）：
-
-| 方法与路径                               | 作用                                                     |
-| ---------------------------------------- | -------------------------------------------------------- |
-| `GET /upload-policy`                     | 开关、阶段、状态、配置、生效限速与原因、各窗口用量、警告 |
-| `PUT /upload-policy`                     | 局部更新；未知字段返回 400，备用限速冲突返回 409         |
-| `GET /upload-policy/history?days=`       | 每日上传量，1–90 天                                      |
-| `GET /upload-policy/audit/report?hours=` | 验收报告，1–720 小时                                     |
-| `GET /upload-policy/audit?hours=`        | 下载审计日志原文（JSONL）                                |
+智能上传限流接口（1.1.0 起，`capabilities` 含 `upload-policy` 时可用）见[智能上传限流架构](../docs/upload-policy-architecture.md#http-接口)。
 
 错误统一为 `{"error": {"code", "message"}}`。401 表示 Transmission 拒绝了这组凭据；502 表示无法连接 Transmission 来验证凭据。
 

@@ -6,7 +6,7 @@ Back to [README](../README.en.md).
 
 Public releases only. Versions never published separately (2.1.0–2.1.2, 2.1.9, 2.2.0) are folded into the next public release; version 2.1.4 was skipped.
 
-## 2.3.0 (unreleased): smart upload limits
+## 2.3.0 (2026-12-19): smart upload limits
 
 - The Bandwidth settings add smart upload limits: `twui-helper` keeps adjusting the upload limit on the NAS by hour, time of day, sustained speed, rolling 24 hours, consecutive days, and 30 days. When a budget runs out, seeding continues at the minimum speed.
 - Adds runtime logs, an audit log, and an acceptance report; `npm run accept:nas` can check an unattended period with `--audit-hours`.
@@ -21,7 +21,7 @@ Public releases only. Versions never published separately (2.1.0–2.1.2, 2.1.9,
 
 **New**
 
-- Optional DSM package `twui-helper` 1.0.0 (SPK build `1.0.0-0002`, x86_64, API v1): relocates across volumes or to USB drives in the background with SHA-256 read-back verification, location switch, and source deletion, without blocking Transmission; unfinished jobs resume after a package restart. See [Synology background relocation package](../README.en.md#helper-install).
+- Optional DSM package `twui-helper` 1.0.0 (SPK build `1.0.0-0002`, x86_64, API v1): relocates across volumes or to USB drives in the background with SHA-256 read-back verification, location switch, and source deletion, without blocking Transmission; unfinished jobs resume after a package restart. See [Synology background relocation package](helper.en.md#install).
 - Change location dialog: preflight splits torrents into background relocation, same-volume move, and unsupported; optional full verify after switching and source deletion.
 - Relocation panel: in progress / needs attention / recently finished / history, with cancel, acknowledge, and clear finished; 30 days / 200 jobs retention; entry points appear only when needed and nothing polls when idle.
 - Torrents being relocated cannot be removed, moved, renamed, verified, or matched.
