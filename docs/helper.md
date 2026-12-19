@@ -1,5 +1,9 @@
 # 群晖旁路服务与后台迁移（twui-helper）
 
+**简体中文** | [English](helper.en.md)
+
+> 1.1.0 起，套件还提供智能上传限流，使用、日志与验收见[智能上传限流](upload-policy.md)。
+
 > 架构、API、与 Transmission 和 Web UI 的交互、作业状态机与打包等技术细节见 [twui-helper 技术说明](../helper/README.md)。
 
 本文面向群晖 DSM 管理员与用户，介绍可选伴随套件 **`twui-helper`** 的原理、安装、共享文件夹授权、日常使用、升级卸载、安全边界、故障排查及 NAS 实机验收清单。
@@ -68,12 +72,12 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
 
 1. 先升级一体化安装器至 **2.2.1** 或以上，确保登录入口 nginx 模板已更新为 v2（见[一体化安装器](integrated-installer.md)）。
 2. 在 [GitHub Releases](https://github.com/nimbusking/transmission-web-ui/releases) 下载对应版本的 SPK 与校验文件：
-   - `twui-helper-1.0.0-0003-x86_64.spk`
-   - `twui-helper-1.0.0-0003-x86_64.spk.sha256`
+   - `twui-helper-1.1.0-0004-x86_64.spk`
+   - `twui-helper-1.1.0-0004-x86_64.spk.sha256`
 3. （推荐）在电脑或 NAS SSH 中校验 SHA256：
 
    ```sh
-   sha256sum -c twui-helper-1.0.0-0003-x86_64.spk.sha256
+   sha256sum -c twui-helper-1.1.0-0004-x86_64.spk.sha256
    ```
 
 4. 打开 DSM **套件中心 → 手动安装**，上传 `.spk` 文件。由于属于未签名的第三方套件，DSM 会弹出提示，核对 SHA256 无误后确认继续。
@@ -282,7 +286,7 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
 - **仅本机监听**：`twui-helper` 仅绑定 `127.0.0.1:9095`，不开放局域网或公网端口，不启用 CORS；浏览器仅通过登录入口同源 nginx 的 `/transmission/helper/` 访问。
 - **非 root 与凭据保护**：以套件用户 `twui-helper` 运行；`config.json` 权限强制 `600`；请求认证复用 Transmission Basic 账号（仅缓存 60 s 哈希，不落盘、不写入日志）；所有 POST/PUT 接口强制要求 `Content-Type: application/json`（否则返回 415），阻断跨站表单攻击；`/health` 接口仅暴露 `service`、`version`、`api` 三个字段，不泄露路径或用户信息。
 - **双重路径隔离**：所有文件读写均限制在 DSM 共享文件夹授权与 `config.json` 的 `roots` 列表交集内，解析真实路径防御 `..` 越界与符号链接逃逸。
-- **严格 RPC 白名单**：服务仅允许调用 `session-get`、`torrent-get`、`torrent-stop`、`torrent-start`、`torrent-set-location`（强制 `move: false`）与 `torrent-verify`，不提供通用文件管理或任意命令执行能力。
+- **严格 RPC 白名单**：服务仅允许调用 `session-get`、`torrent-get`、`torrent-stop`、`torrent-start`、`torrent-set-location`（强制 `move: false`）与 `torrent-verify`；智能上传限流另用 `session-stats`，以及只限三个上传相关字段的 `session-set`。不提供通用文件管理或任意命令执行能力。
 - **绝不静默覆盖**：暂存使用 `O_EXCL` 创建，发布前逐项确认目标同名文件不存在；清理源文件仅删除已确认切换成功的该种子清单文件，不删除 `@eaDir` 等非空目录。
 
 ---
@@ -300,7 +304,7 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
   sudo tail -n 100 /var/packages/twui-helper/var/twui-helper.log
   ```
 
-  日志达到 10 MiB 时由服务自动轮转为 `twui-helper.log.1`，不需要重启套件；只保留这一份旧日志，两份合计约 20 MiB（构建 `1.0.0-0003` 起；之前的构建只在套件启动时检查）。
+  日志达到 10 MiB 时由服务自动轮转，不需要重启套件；保留 3 份历史（`.1` 至 `.3`），合计约 40 MiB（构建 `1.1.0-0004` 起；`1.0.0-0003` 只保留 1 份）。
 
 - **崩溃输出**：Go 运行时崩溃等无法写入正常日志的输出保存在 `/var/packages/twui-helper/var/twui-helper.stderr.log`（启动时超过 1 MiB 轮转为 `.1`）。套件启动失败时，本次启动新产生的部分会附在主日志末尾，在“查看日志”里就能看到。
 - **单个作业的完整记录**：`/var/packages/twui-helper/var/jobs/` 下每个作业一个 JSON 文件，包含事件时间线（最近 200 条）、警告、错误和需要手动处理的路径，与迁移面板的“详情与事件”一致。
@@ -332,7 +336,7 @@ Transmission 在会话主线程中同步执行 `torrent-set-location`（`move: t
 
 ### 2. SPK 安装与权限检查（V14 / V16）
 
-- [ ] 校验 `twui-helper-1.0.0-0003-x86_64.spk.sha256`，在套件中心手动安装，填写 RPC 凭据及测试授权根目录（如 `/volume1/video,/volumeUSB1/usbshare1-2`）。
+- [ ] 校验 `twui-helper-1.1.0-0004-x86_64.spk.sha256`，在套件中心手动安装，填写 RPC 凭据及测试授权根目录（如 `/volume1/video,/volumeUSB1/usbshare1-2`）。
 - [ ] **预期**：套件中心显示运行中；SSH 检查 `ps -o user,pid,args | grep [t]wui-helper` 运行用户为 `twui-helper`（非 root）；`sudo ls -l /var/packages/twui-helper/var/config.json` 权限为 `-rw-------`（600）；`curl -s http://127.0.0.1:9095/transmission/helper/v1/health` 返回 `{"service":"twui-helper","version":"1.0.0","api":1}`。
 
 ### 3. 共享文件夹授权（V16）

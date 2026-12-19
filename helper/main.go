@@ -52,7 +52,7 @@ func main() {
 
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	if *logFilePath != "" {
-		rf, err := newRotatingFile(*logFilePath, *logMaxBytes)
+		rf, err := newRotatingFileWithOptions(*logFilePath, *logMaxBytes, defaultLogMaxBackups, 0o644)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "open log file %s: %v\n", *logFilePath, err)
 			os.Exit(1)
@@ -85,9 +85,12 @@ func main() {
 	}
 	jobs.start(ctx)
 
+	policy := newPolicyController(cfg.DataDir, rpc)
+	policy.Start(ctx)
+
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           newAPIServer(auth, roots, settings, jobs),
+		Handler:           newAPIServer(auth, roots, settings, jobs, policy),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
@@ -102,6 +105,7 @@ func main() {
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+	policy.Shutdown()
 	jobs.wait()
 	log.Print("stopped")
 }

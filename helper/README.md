@@ -1,12 +1,14 @@
 # twui-helper：群晖后台迁移服务
 
-`twui-helper` 是 Transmission Web UI 的可选 DSM 套件，从 Web UI 2.2.1 开始提供，当前构建 `1.0.0-0003` 随 2.2.2 发布。Transmission 原生的跨盘移动会阻塞整个 daemon；它把这类移动交给套件在后台完成，迁移期间 Transmission 和网页照常响应。
+`twui-helper` 是 Transmission Web UI 的可选 DSM 套件，从 Web UI 2.2.1 开始提供，当前构建 `1.1.0-0004` 随 2.3.0 发布。Transmission 原生的跨盘移动会阻塞整个 daemon；它把这类移动交给套件在后台完成，迁移期间 Transmission 和网页照常响应。
+
+1.1.0 起它还负责智能上传限流：按用量和时段持续调整 Transmission 的上传限速，使用说明见 [docs/upload-policy.md](../docs/upload-policy.md)，架构与公式见 [docs/upload-policy-architecture.md](../docs/upload-policy-architecture.md)。
 
 本文是面向维护者的完整说明：安装、架构、与 Transmission 和 Web UI 的交互、技术实现。日常使用、预检原因代码、排障和 NAS 验收清单见 [docs/helper.md](../docs/helper.md)。
 
 | 项目     | 值                                                                         |
 | -------- | -------------------------------------------------------------------------- |
-| 服务版本 | `1.0.0`，SPK 构建 `1.0.0-0003`                                             |
+| 服务版本 | `1.1.0`，SPK 构建 `1.1.0-0004`                                             |
 | API      | `v1`，前缀 `/transmission/helper/v1`                                       |
 | 平台     | Synology DSM 7.0+（`os_min_ver="7.0-40000"`），`arch="x86_64"`             |
 | 语言     | Go，只用标准库（`go.mod` 无依赖）                                          |
@@ -52,7 +54,7 @@ Transmission 的 `torrent-set-location` 在 `move: true` 时，如果源和目�
 
 ### 步骤
 
-1. 从 GitHub Release 下载 `twui-helper-1.0.0-0003-x86_64.spk` 和 `.sha256`，执行 `sha256sum -c` 校验。
+1. 从 GitHub Release 下载 `twui-helper-1.1.0-0004-x86_64.spk` 和 `.sha256`，执行 `sha256sum -c` 校验。
 2. DSM **套件中心 → 手动安装**，上传 SPK。这是未签名的第三方套件，DSM 会提示风险。
 3. 安装向导：
 
@@ -91,7 +93,7 @@ flowchart LR
     Nginx[DSM nginx :9091<br/>登录入口模板 v2]
     Nginx -->|"proxy :9093"| TR[Transmission daemon<br/>sc-transmission]
     Nginx -->|"proxy :9095"| Helper[twui-helper<br/>套件用户 twui-helper]
-    Helper -->|"RPC 白名单 6 个方法"| TR
+    Helper -->|"RPC 方法白名单"| TR
     Helper -->|"复制 / 校验 / 删除"| FS[(共享文件夹<br/>btrfs / USB NTFS)]
     TR -->|"读写种子数据"| FS
     Helper --> Data[(/var/packages/twui-helper/var<br/>config / settings / jobs / log)]
@@ -116,21 +118,23 @@ flowchart LR
 
 除 `health` 外都需要认证。POST/PUT 必须是 `application/json`，否则返回 415；请求体不超过 64 KiB。所有响应带 `Cache-Control: no-store`。访问日志只记录方法、路径、状态码和耗时，不记录请求头和请求体。
 
-| 方法与路径                         | 作用                                                                                                      |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `GET /health`                      | 免认证，只返回 `service`、`version`、`api`                                                                |
-| `GET /status`                      | 版本、运行设置、每个根目录的状态（ok / denied / missing）、`active_jobs`、`attention_jobs`                |
-| `PUT /settings`                    | 修改 `enabled`、`limit_mbps`（0–10000）、`delete_source_default`                                          |
-| `POST /relocations/preflight`      | 只读预检：`{hashes, target}` → 每个任务的分组与原因                                                       |
-| `POST /relocations`                | 提交批次：`{request_id, target, hashes, verify, delete_source}`，同一个 `request_id` 重复提交返回同一结果 |
-| `GET /relocations?state=active`    | 进行中的作业                                                                                              |
-| `GET /relocations?state=attention` | 未确认的异常作业（failed / needs_review / done_with_warnings）                                            |
-| `GET /relocations/batches`         | 已结束批次分页，`limit` 默认 20、最大 100，`before` 为不透明游标（结束时间 + 批次 ID 的 base64url）       |
-| `GET /relocations/{id}`            | 单个作业的完整记录：文件、事件、警告、残留路径、迁移期间的 RPC 延迟统计                                   |
-| `POST /relocations/{id}/cancel`    | 取消；只在 queued / preflight / copying 阶段有效，否则返回 409                                            |
-| `POST /relocations/{id}/ack`       | 确认异常作业；不需要确认时返回 409                                                                        |
-| `POST /relocations/clear`          | 删除已结束且无需处理的记录，返回 `{removed}`；未确认的异常保留                                            |
-| `POST /diagnostics/roots`          | 根目录诊断（真实路径、文件系统类型、权限）                                                                |
+| 方法与路径                         | 作用                                                                                                       |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `GET /health`                      | 免认证，只返回 `service`、`version`、`api`                                                                 |
+| `GET /status`                      | 版本、运行设置、每个根目录的状态（ok / denied / missing）、`active_jobs`、`attention_jobs`、`capabilities` |
+| `PUT /settings`                    | 修改 `enabled`、`limit_mbps`（0–10000）、`delete_source_default`                                           |
+| `POST /relocations/preflight`      | 只读预检：`{hashes, target}` → 每个任务的分组与原因                                                        |
+| `POST /relocations`                | 提交批次：`{request_id, target, hashes, verify, delete_source}`，同一个 `request_id` 重复提交返回同一结果  |
+| `GET /relocations?state=active`    | 进行中的作业                                                                                               |
+| `GET /relocations?state=attention` | 未确认的异常作业（failed / needs_review / done_with_warnings）                                             |
+| `GET /relocations/batches`         | 已结束批次分页，`limit` 默认 20、最大 100，`before` 为不透明游标（结束时间 + 批次 ID 的 base64url）        |
+| `GET /relocations/{id}`            | 单个作业的完整记录：文件、事件、警告、残留路径、迁移期间的 RPC 延迟统计                                    |
+| `POST /relocations/{id}/cancel`    | 取消；只在 queued / preflight / copying 阶段有效，否则返回 409                                             |
+| `POST /relocations/{id}/ack`       | 确认异常作业；不需要确认时返回 409                                                                         |
+| `POST /relocations/clear`          | 删除已结束且无需处理的记录，返回 `{removed}`；未确认的异常保留                                             |
+| `POST /diagnostics/roots`          | 根目录诊断（真实路径、文件系统类型、权限）                                                                 |
+
+智能上传限流接口（1.1.0 起，`capabilities` 含 `upload-policy` 时可用）见[智能上传限流架构](../docs/upload-policy-architecture.md#http-接口)。
 
 错误统一为 `{"error": {"code", "message"}}`。401 表示 Transmission 拒绝了这组凭据；502 表示无法连接 Transmission 来验证凭据。
 
@@ -175,7 +179,14 @@ helper 用安装时配置的账号直连 `127.0.0.1:9093`，自己处理 `X-Tran
 | `torrent-verify`       | 可选的切换后完整校验；失败回滚后在源目录重新校验                   |
 | `torrent-start`        | 恢复迁移前的运行状态                                               |
 
-没有 `session-set`、`torrent-remove`、`torrent-set` 等方法，也就不可能改动 Transmission 设置或删除任务。
+智能上传限流另外使用两个方法：
+
+| 方法            | 限制                                                                                                                                                                                      |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session-stats` | 只读，取累计上传量                                                                                                                                                                        |
+| `session-set`   | 只允许 `speed-limit-up`、`speed-limit-up-enabled`、`peer-limit-global` 三个字段；策略写入的限速不得低于 10 KB/s（Transmission 中 0 等于不限速），只有关闭策略、恢复用户原值时才允许写回 0 |
+
+策略从未启用时不会发出 `session-set`。没有 `torrent-remove`、`torrent-set` 等方法，也就不可能删除任务。
 
 关键判断：
 
@@ -276,7 +287,10 @@ stateDiagram-v2
 | `config.json`            | 600      | `listen`、`rpc_url`、`rpc_user`、`rpc_pass`、`roots`、`data_dir`；安装向导或 `-upgrade-config` 写入 |
 | `settings.json`          | 600      | 运行设置：`enabled`、`limit_mbps`、`delete_source_default`；网页修改                                |
 | `jobs/*.json`            | 700 目录 | 每个作业一个文件，外加批次索引                                                                      |
-| `twui-helper.log`        | 644      | 启动信息、访问日志、作业事件（不含凭据）；达到 10 MiB 由服务自动轮转为 `.1`，只保留一份             |
+| `twui-helper.log`        | 644      | 启动信息、访问日志、作业事件（不含凭据）；达到 10 MiB 由服务自动轮转，保留 3 份历史                 |
+| `upload-policy.json`     | 600      | 智能限流的开关、阶段、配置和开启前的原始设置                                                        |
+| `upload-ledger.json`     | 600      | 用量账本、冷却和恢复期；损坏时改名为 `.corrupt-<时间>` 保留                                         |
+| `upload-audit.jsonl`     | 600      | 审计日志；5 MiB 轮转，保留 5 份历史                                                                 |
 | `twui-helper.stderr.log` | 644      | 只承接运行时崩溃等无法写入正常日志的输出；启动时超过 1 MiB 轮转                                     |
 
 所有 JSON 都是原子写入：先写临时文件、`fsync`，再 rename 覆盖。安装配置与运行设置分开存放，网页无法修改安装配置。
@@ -302,7 +316,7 @@ stateDiagram-v2
   - `postupgrade`：`-upgrade-config`，只更新非空字段。
   - `start-stop-status`：启停与状态（`ctl_stop="yes"`）。
   - `preuninst` / `postuninst`：卸载时只清理 `PKGVAR`。
-- `test.sh`：11 个场景的打包与脚本测试，回归流程中自动运行。
+- `test.sh`：16 个场景的打包与脚本测试，回归流程中自动运行。
 
 当前构建号历史：
 
@@ -311,22 +325,28 @@ stateDiagram-v2
 | `1.0.0-0001` | 随未公开的 2.2.0 验收构建，在 NAS 上发现 USB 卡顿和 ACL 丢失                                                                                          |
 | `1.0.0-0002` | 随 2.2.1 发布：每 32 MiB 刷盘、不 chmod；API 新增确认、清除、批次分页；保留期改为 30 天 / 200 条                                                      |
 | `1.0.0-0003` | 随 2.2.2 发布：服务运行期间按大小自动轮转日志（10 MiB，保留一份 `.1`）；崩溃输出单独写入 `twui-helper.stderr.log`，启动失败时把本次新增部分附进主日志 |
+| `1.1.0-0004` | 随 2.3.0 发布：新增智能上传限流、审计日志与验收报告；运行日志保留份数由 1 增为 3                                                                      |
 
 ## 10. 代码结构与测试
 
-| 文件                              | 职责                                                                                                                               |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `main.go`                         | 参数（`-config` / `-init-config` / `-upgrade-config` / `-log-file` / `-log-max-bytes`）、启动、优雅退出                            |
-| `logfile.go`                      | 按大小轮转的日志文件：每次写入前读取文件真实大小（启动脚本也会追加），超限时改名为 `.1` 再写新文件；轮转失败继续写原文件，不丢日志 |
-| `config.go`                       | 配置加载与校验、运行设置、向导环境变量解析、原子写                                                                                 |
-| `auth.go`                         | 凭据校验与 60 s 摘要缓存                                                                                                           |
-| `rpc.go`                          | Transmission RPC 客户端、方法白名单、会话握手                                                                                      |
-| `paths.go`                        | 根目录状态、真实路径解析、同设备判断、可用空间、诊断                                                                               |
-| `api.go`                          | HTTP 路由、中间件、请求校验                                                                                                        |
-| `jobs.go`                         | 作业存储、预检、批次提交、幂等、列表与分页、保留期、重启核对                                                                       |
-| `steps.go`                        | 作业执行循环与各阶段实现、RPC 延迟采样                                                                                             |
-| `copy.go`                         | 复制、哈希、限速、增量刷盘、读回                                                                                                   |
-| `fadvise_*.go` / `fdatasync_*.go` | Linux 系统调用封装（其他平台为空实现，便于本机测试）                                                                               |
+| 文件                                         | 职责                                                                                                                                                           |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main.go`                                    | 参数（`-config` / `-init-config` / `-upgrade-config` / `-log-file` / `-log-max-bytes`）、启动、优雅退出                                                        |
+| `logfile.go`                                 | 按大小轮转的日志文件：每次写入前读取文件真实大小（启动脚本也会追加），超限时依次后移历史文件再写新文件；运行日志与审计日志共用；轮转失败继续写原文件，不丢日志 |
+| `config.go`                                  | 配置加载与校验、运行设置、向导环境变量解析、原子写                                                                                                             |
+| `auth.go`                                    | 凭据校验与 60 s 摘要缓存                                                                                                                                       |
+| `rpc.go`                                     | Transmission RPC 客户端、方法白名单、会话握手                                                                                                                  |
+| `paths.go`                                   | 根目录状态、真实路径解析、同设备判断、可用空间、诊断                                                                                                           |
+| `api.go`                                     | HTTP 路由、中间件、请求校验                                                                                                                                    |
+| `jobs.go`                                    | 作业存储、预检、批次提交、幂等、列表与分页、保留期、重启核对                                                                                                   |
+| `steps.go`                                   | 作业执行循环与各阶段实现、RPC 延迟采样                                                                                                                         |
+| `copy.go`                                    | 复制、哈希、限速、增量刷盘、读回                                                                                                                               |
+| `policy_rules.go`                            | 各层规则的纯函数计算与配置校验                                                                                                                                 |
+| `policy_ledger.go`                           | 5 分钟格的用量账本、每日合计、冷却与恢复期                                                                                                                     |
+| `policy_controller.go`                       | 单一执行队列：采样、写入与读回、接管、恢复、退出降速                                                                                                           |
+| `policy_api.go`                              | 智能上传限流接口                                                                                                                                               |
+| `policy_audit.go` / `policy_audit_report.go` | 审计采集与独立重算的验收报告                                                                                                                                   |
+| `fadvise_*.go` / `fdatasync_*.go`            | Linux 系统调用封装（其他平台为空实现，便于本机测试）                                                                                                           |
 
 测试：
 

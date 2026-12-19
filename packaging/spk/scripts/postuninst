@@ -28,14 +28,39 @@ case "$SYNOPKG_PKGVAR" in
         ;;
 esac
 
-rm -f "$SYNOPKG_PKGVAR/config.json" \
-      "$SYNOPKG_PKGVAR/config.json.tmp" \
-      "$SYNOPKG_PKGVAR/settings.json" \
-      "$SYNOPKG_PKGVAR/settings.json.tmp" \
-      "$SYNOPKG_PKGVAR/twui-helper.log" \
-      "$SYNOPKG_PKGVAR/twui-helper.log.1" \
-      "$SYNOPKG_PKGVAR/twui-helper.stderr.log" \
-      "$SYNOPKG_PKGVAR/twui-helper.stderr.log.1" \
-      "$SYNOPKG_PKGVAR/twui-helper.pid"
-rm -rf "$SYNOPKG_PKGVAR/jobs"
+rm -f -- "$SYNOPKG_PKGVAR/config.json" \
+         "$SYNOPKG_PKGVAR/config.json.tmp" \
+         "$SYNOPKG_PKGVAR/settings.json" \
+         "$SYNOPKG_PKGVAR/settings.json.tmp" \
+         "$SYNOPKG_PKGVAR/upload-policy.json" \
+         "$SYNOPKG_PKGVAR/upload-policy.json.tmp" \
+         "$SYNOPKG_PKGVAR/upload-ledger.json" \
+         "$SYNOPKG_PKGVAR/upload-ledger.json.tmp" \
+         "$SYNOPKG_PKGVAR/upload-audit.jsonl" \
+         "$SYNOPKG_PKGVAR/upload-audit.jsonl.1" \
+         "$SYNOPKG_PKGVAR/upload-audit.jsonl.2" \
+         "$SYNOPKG_PKGVAR/upload-audit.jsonl.3" \
+         "$SYNOPKG_PKGVAR/upload-audit.jsonl.4" \
+         "$SYNOPKG_PKGVAR/upload-audit.jsonl.5" \
+         "$SYNOPKG_PKGVAR/twui-helper.log" \
+         "$SYNOPKG_PKGVAR/twui-helper.log.1" \
+         "$SYNOPKG_PKGVAR/twui-helper.log.2" \
+         "$SYNOPKG_PKGVAR/twui-helper.log.3" \
+         "$SYNOPKG_PKGVAR/twui-helper.stderr.log" \
+         "$SYNOPKG_PKGVAR/twui-helper.stderr.log.1" \
+         "$SYNOPKG_PKGVAR/twui-helper.pid"
+if [ -d "$SYNOPKG_PKGVAR" ]; then
+    (
+        cd -- "$SYNOPKG_PKGVAR" || exit 0
+        for f in upload-ledger.json.corrupt-*; do
+            case "$f" in
+                */*) continue ;;
+            esac
+            if [ -f "$f" ] || [ -L "$f" ]; then
+                rm -f -- "./$f"
+            fi
+        done
+    )
+fi
+rm -rf -- "$SYNOPKG_PKGVAR/jobs"
 exit 0

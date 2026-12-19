@@ -361,7 +361,7 @@ func (fx *fixture) open(t *testing.T) {
 	fx.settings = settings
 	fx.store = store
 	fx.auth = newAuthenticator(rpc)
-	fx.api = newAPIServer(fx.auth, fx.roots, fx.settings, fx.store)
+	fx.api = newAPIServer(fx.auth, fx.roots, fx.settings, fx.store, newPolicyController(fx.data, rpc))
 }
 
 func (fx *fixture) submitSingle(t *testing.T, hash, target string, verify, deleteSource bool) *Job {

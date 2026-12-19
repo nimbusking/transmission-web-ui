@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, reactive, ref, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import {
   NModal,
   NConfigProvider,
@@ -20,6 +20,11 @@ import {
 import { useI18n } from 'vue-i18n';
 import DirectoryListInput from './DirectoryListInput.vue';
 import PathInput from './PathInput.vue';
+import UploadPolicySection from './UploadPolicySection.vue';
+import {
+  isFilteredSessionField,
+  UPLOAD_POLICY_FILTERED_SESSION_FIELDS,
+} from '../domain/upload-policy';
 import { useAppStore } from '../stores/app';
 import { PROJECT_LINKS } from '../project';
 import { languages } from '../i18n';
@@ -139,7 +144,10 @@ const availableFields = computed(() =>
 const changes = computed(() =>
   Object.fromEntries(
     availableFields.value
-      .filter((field) => daemonDraft[field.key] !== initialDaemon[field.key])
+      .filter(
+        (field) =>
+          !isPolicyManagedField(field.key) && daemonDraft[field.key] !== initialDaemon[field.key],
+      )
       .map((field) => [field.key, daemonDraft[field.key]]),
   ),
 );
@@ -149,6 +157,40 @@ watch([() => app.session, busy], ([session, saving]) => {
   if (daemonDraft[key] === initialDaemon[key]) daemonDraft[key] = session[key];
   initialDaemon[key] = session[key];
 });
+function syncManagedFieldBaselines() {
+  const session = app.session;
+  if (!session) return;
+  for (const key of UPLOAD_POLICY_FILTERED_SESSION_FIELDS) {
+    if (Object.hasOwn(session, key)) {
+      initialDaemon[key] = session[key];
+      daemonDraft[key] = session[key];
+    }
+  }
+}
+watch(
+  tab,
+  (current) => {
+    app.setUploadPolicyPanelVisible(current === 'bandwidth');
+  },
+  { immediate: true },
+);
+onBeforeUnmount(() => {
+  app.setUploadPolicyPanelVisible(false);
+});
+watch(
+  [() => app.uploadPolicy?.phase, () => app.uploadPolicyManaged, () => app.session],
+  ([phase, managed], [prevPhase, prevManaged]) => {
+    if (managed) {
+      syncManagedFieldBaselines();
+    } else if (
+      (prevManaged && !managed) ||
+      (phase !== prevPhase && prevPhase && prevPhase !== 'off')
+    ) {
+      syncManagedFieldBaselines();
+    }
+  },
+  { immediate: true },
+);
 const utpLimitRisk = computed(
   () =>
     /^4\.0\.0(?:$|[^\d.])/.test(app.session?.version ?? '') &&
@@ -193,11 +235,19 @@ const unsupportedServer = computed(() =>
       ),
   ),
 );
+const importManagedSkipped = computed(() =>
+  app.uploadPolicyManaged
+    ? Object.keys(report.value?.server ?? {}).filter(
+        (key) => !unsupportedServer.value.includes(key) && isFilteredSessionField(key),
+      )
+    : [],
+);
 const importDiff = computed(() =>
   Object.entries(report.value?.server ?? {})
     .filter(
       ([key, value]) =>
         !unsupportedServer.value.includes(key) &&
+        !importManagedSkipped.value.includes(key) &&
         JSON.stringify(app.session?.[key]) !== JSON.stringify(value),
     )
     .map(([key, value]) => ({ key, before: app.session?.[key], after: value })),
@@ -237,8 +287,15 @@ function compactUnit(key: string) {
   if (key === 'idle-seeding-limit' || key === 'queue-stalled-minutes') return fieldLabel('minutes');
   return '';
 }
+function isPolicyManagedField(key: string) {
+  return app.uploadPolicyManaged && isFilteredSessionField(key);
+}
 function disabled(key: string) {
-  return busy.value || (!!FIELD_DEPENDENCIES[key] && !daemonDraft[FIELD_DEPENDENCIES[key]]);
+  return (
+    busy.value ||
+    isPolicyManagedField(key) ||
+    (!!FIELD_DEPENDENCIES[key] && !daemonDraft[FIELD_DEPENDENCIES[key]])
+  );
 }
 function toggle(list: TransferSection[], value: TransferSection, checked: boolean) {
   return checked ? [...new Set([...list, value])] : list.filter((x) => x !== value);
@@ -336,10 +393,18 @@ function exportSelected(sections = exportSections.value) {
 async function saveDaemon() {
   if (!Object.keys(changes.value).length) return;
   await attempt(async () => {
-    await app.saveSession(changes.value);
+    const result = await app.saveSession(changes.value);
     for (const field of availableFields.value) daemonDraft[field.key] = app.session?.[field.key];
     Object.assign(initialDaemon, app.session);
-    message.success(t('success'));
+    if (result.omitted.length) {
+      message.warning(
+        t('uploadPolicyManagedFieldsOmitted', {
+          fields: result.omitted.map(fieldLabel).join(', '),
+        }),
+      );
+    } else {
+      message.success(t('success'));
+    }
   });
 }
 function confirmDaemon() {
@@ -356,11 +421,21 @@ function confirmDaemon() {
 }
 async function importDaemon() {
   await attempt(async () => {
-    await app.saveSession(Object.fromEntries(importDiff.value.map((x) => [x.key, x.after])));
+    const result = await app.saveSession(
+      Object.fromEntries(importDiff.value.map((x) => [x.key, x.after])),
+    );
     for (const field of availableFields.value) daemonDraft[field.key] = app.session?.[field.key];
     Object.assign(initialDaemon, app.session);
     serverConfirm.value = false;
-    message.success(t('success'));
+    if (result.omitted.length) {
+      message.warning(
+        t('uploadPolicyManagedFieldsOmitted', {
+          fields: result.omitted.map(fieldLabel).join(', '),
+        }),
+      );
+    } else {
+      message.success(t('success'));
+    }
   });
 }
 async function diagnostic(method: 'port-test' | 'free-space' | 'blocklist-update') {
@@ -433,6 +508,7 @@ async function external(kind: 'trackers' | 'release') {
           :tab="t('settings_' + group)"
         >
           <div v-if="SESSION_GROUPS[group]" class="settings-fields">
+            <UploadPolicySection v-if="group === 'bandwidth'" />
             <p v-if="group === 'schedule'" data-testid="schedule-live-state" role="status">
               {{ alternateState }} {{ t('scheduleStateHint') }}
             </p>
@@ -455,18 +531,28 @@ async function external(kind: 'trackers' | 'release') {
                 }"
                 :data-setting="field.key"
               >
-                <NCheckbox
-                  v-if="field.type === 'boolean'"
-                  v-model:checked="daemonDraft[field.key]"
-                  :disabled="busy"
-                  >{{ fieldLabel(field.key) }}</NCheckbox
-                >
+                <div v-if="field.type === 'boolean'" class="settings-bool-field">
+                  <NCheckbox
+                    v-model:checked="daemonDraft[field.key]"
+                    :disabled="disabled(field.key)"
+                    >{{ fieldLabel(field.key) }}</NCheckbox
+                  >
+                  <NTag
+                    v-if="isPolicyManagedField(field.key)"
+                    size="tiny"
+                    :bordered="false"
+                    type="info"
+                    data-testid="policy-managed-badge"
+                    >{{ t('uploadPolicyManagedBadge') }}</NTag
+                  >
+                </div>
                 <template v-else>
                   <label
                     v-if="!['alt-speed-time-begin', 'alt-speed-time-end'].includes(field.key)"
                     :id="'setting-' + field.key + '-label'"
                     :for="pathOptions[field.key] ? undefined : 'setting-' + field.key"
-                    >{{
+                    class="settings-field-label"
+                    ><span>{{
                       field.key === 'alt-speed-time-begin'
                         ? t('scheduleStart')
                         : field.key === 'alt-speed-time-end'
@@ -474,7 +560,15 @@ async function external(kind: 'trackers' | 'release') {
                           : field.key === 'alt-speed-time-day'
                             ? t('scheduleDays')
                             : fieldLabel(field.key)
-                    }}</label
+                    }}</span
+                    ><NTag
+                      v-if="isPolicyManagedField(field.key)"
+                      size="tiny"
+                      :bordered="false"
+                      type="info"
+                      data-testid="policy-managed-badge"
+                      >{{ t('uploadPolicyManagedBadge') }}</NTag
+                    ></label
                   >
                   <PathInput
                     v-if="pathOptions[field.key]"
@@ -981,6 +1075,16 @@ async function external(kind: 'trackers' | 'release') {
           <NAlert v-if="unsupportedServer.length" type="warning">{{
             t('serverImportUnsupported', { keys: unsupportedServer.join(', ') })
           }}</NAlert>
+          <NAlert
+            v-if="importManagedSkipped.length"
+            type="warning"
+            data-testid="import-managed-skipped"
+            >{{
+              t('uploadPolicyImportManagedSkipped', {
+                fields: importManagedSkipped.map(fieldLabel).join(', '),
+              })
+            }}</NAlert
+          >
           <p>{{ t('backupSaved') }}</p>
           <div class="button-row">
             <NButton

@@ -595,6 +595,255 @@ export const en = {
   relocationLockedHint: 'Wait for background relocation to finish or cancel the job first.',
   relocationLockedSelection:
     '{count} selected transfer(s) are currently relocating. Wait for relocation to finish or cancel those jobs first.',
+
+  // Smart upload policy
+  uploadPolicyTitle: 'Smart upload policy',
+  uploadPolicyScopeNote:
+    'Manages Transmission upload limits only. Default values are conservative estimates, not ISP standards, and do not guarantee your line will not be throttled.',
+  uploadPolicyRefresh: 'Refresh',
+  uploadPolicyEnable: 'Enable smart upload policy',
+  uploadPolicyThrottledMode: 'Line is already throttled',
+  uploadPolicyThrottledModeHint:
+    'Locks upload to the floor speed; after turning it off, daily and monthly budgets recover gradually over 3 weeks.',
+  uploadPolicySaving: 'Applying change to helper service...',
+  uploadPolicySaved: 'Smart upload policy updated.',
+  uploadPolicyManagedBadge: 'Managed by smart upload policy',
+  uploadPolicyManagedFieldsOmitted: 'Skipped fields managed by smart upload policy: {fields}',
+  uploadPolicyImportManagedSkipped:
+    'Smart upload policy is active; these fields will be skipped on import: {fields}',
+
+  // Availability states
+  uploadPolicyUnavailable_absent:
+    'Helper service (twui-helper) is not installed. Standard Transmission bandwidth settings below remain available.',
+  uploadPolicyUnavailable_offline:
+    'Helper service is offline or unreachable (502/network error). Waiting for recovery.',
+  uploadPolicyUnavailable_unauthorized:
+    'Helper service authentication failed. Sign in again with valid Transmission credentials.',
+  uploadPolicyUnavailable_incompatible:
+    'Helper service API version is incompatible with this Web UI.',
+  uploadPolicyUnavailable_unsupported:
+    'Helper service is too old and does not support smart upload policy. Upgrade the package to enable it; background relocation continues to work.',
+  uploadPolicyUnavailable_upstream_unavailable:
+    'Transmission is unreachable from the helper service. Changes or disable requests were not accepted.',
+  uploadPolicyUnavailable_unknown: 'Checking helper service availability...',
+  uploadPolicyLastKnownState: 'Last known state',
+  uploadPolicyStateUnknown: 'Status unknown',
+
+  // Status badges
+  uploadPolicyStatus_off: 'Off',
+  uploadPolicyStatus_enabling: 'Enabling',
+  uploadPolicyStatus_restoring: 'Restoring',
+  uploadPolicyStatus_ok: 'Active',
+  uploadPolicyStatus_ledger_reset: 'Ledger reset (50% daily budget)',
+  uploadPolicyStatus_ineffective: 'Limit ineffective',
+  uploadPolicyStatus_overridden: 'Overridden by alt-speed',
+  uploadPolicyStatus_unreachable: 'Transmission unreachable',
+  uploadPolicyStatus_target_mismatch: 'RPC target changed',
+  uploadPolicyStatus_snapshot_invalid: 'Snapshot invalid',
+
+  // Status alerts & resolution
+  uploadPolicyUnlimitedWarning:
+    'Warning: Transmission is currently UNLIMITED for upload (effective_unlimited). Check alternative speed limit or policy status immediately.',
+  uploadPolicyOverriddenAlert:
+    'Smart upload policy is currently overridden by Transmission alternative speed limits.',
+  uploadPolicyIneffectiveAlert:
+    'Measured upload speed has exceeded 1.5x the limit for over 10 minutes. Check torrents that ignore global limits.',
+  uploadPolicyUnreachableAlert:
+    'Helper service cannot reach Transmission right now. Keeping last target until connection recovers.',
+  uploadPolicyLedgerResetAlert:
+    'Usage ledger was corrupted and reset. Daily budget is halved for 24 hours.',
+  uploadPolicySnapshotInvalidTitle: 'Saved snapshot is corrupted',
+  uploadPolicySnapshotInvalidDesc:
+    'Smart upload policy has paused writes because the original settings snapshot cannot be read. Confirm to treat current Transmission settings as the baseline and return to off.',
+  uploadPolicySnapshotInvalidAction: 'Accept current Transmission settings',
+  uploadPolicySnapshotInvalidConfirm:
+    'Clear the corrupted snapshot, use current Transmission settings as baseline, and reset policy to off?',
+  uploadPolicyTargetMismatchTitle: 'Transmission RPC target changed',
+  uploadPolicyTargetMismatchDesc:
+    'The saved snapshot belongs to a different RPC URL ({url}). Confirm whether this is the same Transmission instance before resuming.',
+  uploadPolicyTargetConfirmSame: 'Confirm same instance and resume',
+  uploadPolicyTargetDiscard: 'Discard snapshot and turn off',
+
+  // Warnings
+  uploadPolicyWarning_ledger_reset:
+    'Usage ledger was reset; daily budget is temporarily reduced to 50%.',
+  uploadPolicyWarning_alt_speed_time_enabled:
+    'Alternative speed schedule is enabled in Transmission; when its window starts it will override this policy.',
+  uploadPolicyWarning_unrestricted_torrents:
+    '{count} torrent(s) ignore global session speed limits (honorsSessionLimits=false).',
+  uploadPolicyWarning_audit_write_failed:
+    'Audit log write failed recently; upload limiting is unaffected.',
+
+  // Limiting layers
+  uploadPolicyLayer_none: 'Not active',
+  uploadPolicyLayer_throttled_mode: 'Line throttled mode (floor speed)',
+  uploadPolicyLayer_instant: 'Instant speed cap',
+  uploadPolicyLayer_period: 'Time-of-day period rule',
+  uploadPolicyLayer_hourly: 'Rolling 1-hour budget',
+  uploadPolicyLayer_sustained_cooldown: 'Sustained high-speed cooldown',
+  uploadPolicyLayer_sustained_daily: '24-hour high-speed duration cap',
+  uploadPolicyLayer_daily: 'Rolling 24-hour budget',
+  uploadPolicyLayer_monthly: 'Rolling 30-day budget',
+  uploadPolicyLayer_unknown: 'Active rule',
+
+  // Live metrics
+  uploadPolicyCurrentLimit: 'Effective upload limit',
+  uploadPolicyUnlimitedLabel: 'Unlimited',
+  uploadPolicyReasonPrefix: 'Limited by: {reason}',
+  uploadPolicyReasonOverridden: 'Controlled by alternative speed limit',
+  uploadPolicyAtFloorBadge: 'At floor speed',
+  uploadPolicyTargetSpeed: 'Policy target',
+  uploadPolicyActualSpeed: 'Measured upload',
+  uploadPolicyPeerTarget: 'Global peer cap',
+  uploadPolicySource_policy: 'Smart policy',
+  uploadPolicySource_normal: 'Normal limit',
+  uploadPolicySource_alt_speed: 'Alternative speed',
+  uploadPolicyRecoveryBanner: 'Recovery period: week {week} ({percent}% budget), ends {endsAt}.',
+  uploadPolicySkipRecovery: 'Skip recovery',
+  uploadPolicySkipRecoveryConfirm:
+    'Skip the gradual recovery period and immediately restore full (100%) daily and monthly budgets?',
+  uploadPolicyMultiDayHalved: 'Multi-day rule: today’s daily budget is reduced ({percent}%).',
+  uploadPolicyCooldownBanner: 'Sustained high-speed cooldown active until {until}.',
+
+  // Windows
+  uploadPolicyWindowsTitle: 'Window usage & budgets (estimated = 1.1× seed upload)',
+  uploadPolicyWindow_period: 'Current period ({start}:00–{end}:00)',
+  uploadPolicyWindow_hourly: 'Rolling 1 hour',
+  uploadPolicyWindow_daily: 'Rolling 24 hours',
+  uploadPolicyWindow_monthly: 'Rolling 30 days',
+  uploadPolicyWindowAllowed: 'Allowed {speed}',
+
+  // Alt-speed conflict modal (D6)
+  uploadPolicyAltConflictTitle: 'Alternative speed limit conflict',
+  uploadPolicyAltConflictBody:
+    'Transmission alternative speed limit or its schedule is currently enabled, which overrides normal upload limits. To avoid an unlimited gap, the helper will take over normal upload limits first, and then this page will disable alternative speed limits and schedule.',
+  uploadPolicyAltConflictConfirm: 'Take over and disable alternative speed',
+  uploadPolicyAltDisableFailed:
+    'Policy is enabled and has taken over normal upload limits, but disabling Transmission alternative speed failed ({error}). Policy is currently overridden by alternative speed.',
+
+  // Advanced settings
+  uploadPolicyAdvancedTitle: 'Advanced settings',
+  uploadPolicyAdvancedDefaultNote:
+    'Defaults are conservative estimates, not ISP standards. Units: 1 KB = 1000 B, 1 GB = 10⁹ B.',
+  uploadPolicyFloorKbps: 'Floor speed (KB/s)',
+  uploadPolicyInstantMax: 'Instant cap (KB/s, cannot be disabled)',
+  uploadPolicyPeriodsEnable: 'Time-of-day periods',
+  uploadPolicyPeriodStart: 'Start (h)',
+  uploadPolicyPeriodEnd: 'End (h)',
+  uploadPolicyPeriodMax: 'Max (KB/s)',
+  uploadPolicyPeriodPercent: 'Budget (%)',
+  uploadPolicyAddSlot: 'Add period',
+  uploadPolicyRemoveSlot: 'Remove',
+  uploadPolicyHourlyEnable: 'Rolling 1-hour budget (GB)',
+  uploadPolicySustainedEnable: 'Sustained high-speed control',
+  uploadPolicySustainedHighKbps: 'High-speed threshold (KB/s)',
+  uploadPolicySustainedWindowMin: 'Check window (min)',
+  uploadPolicySustainedTriggerMin: 'Trigger duration (min)',
+  uploadPolicySustainedCooldownMin: 'Cooldown duration (min)',
+  uploadPolicySustainedDailyMin: '24h high-speed cap (min)',
+  uploadPolicyDailyEnable: 'Rolling 24-hour budget (GB)',
+  uploadPolicyMultiDayEnable: 'Multi-day high-usage reduction',
+  uploadPolicyMultiDayThreshold: 'Trigger threshold (%)',
+  uploadPolicyMultiDayDays: 'Consecutive days',
+  uploadPolicyMultiDayFactor: 'Budget factor (0.4–0.99)',
+  uploadPolicyMonthlyEnable: 'Rolling 30-day budget (GB)',
+  uploadPolicyPeerLimitEnable: 'Global peer limit',
+  uploadPolicyPeerLimitMax: 'Max global peers',
+  uploadPolicySaveAdvanced: 'Save advanced settings',
+  uploadPolicyResetDefaults: 'Restore defaults',
+  uploadPolicyResetDefaultsConfirm:
+    'Restore all smart upload policy parameters to their default values?',
+
+  // Validation errors
+  uploadPolicyErrFloorRange: 'Floor speed must be an integer between {min} and {max} KB/s.',
+  uploadPolicyErrInstantRequired: 'Instant speed cap cannot be disabled.',
+  uploadPolicyErrSpeedRange: 'Speed limit ({field}) must be between {min} and {max} KB/s.',
+  uploadPolicyErrFloorExceedsInstant:
+    'Floor speed ({floor} KB/s) cannot exceed instant cap ({max} KB/s).',
+  uploadPolicyErrPeriodsEmpty: 'At least one time period is required when periods are enabled.',
+  uploadPolicyErrPeriodBounds:
+    'Period #{index} must satisfy 0 <= start < end <= 24 without crossing midnight.',
+  uploadPolicyErrPeriodSpeedRange: 'Period #{index} speed must be between {min} and {max} KB/s.',
+  uploadPolicyErrFloorExceedsPeriod:
+    'Floor speed ({floor} KB/s) cannot exceed period #{index} speed ({max} KB/s).',
+  uploadPolicyErrPeriodPercentRange: 'Period #{index} budget share must be between 0% and 100%.',
+  uploadPolicyErrPeriodsStart:
+    'Periods must cover the full day starting at 00:00 (starts at {hour}:00).',
+  uploadPolicyErrPeriodsOverlap: 'Periods {a} and {b} overlap.',
+  uploadPolicyErrPeriodsGap: 'Periods have a gap between {from}:00 and {to}:00.',
+  uploadPolicyErrPeriodsEnd: 'Periods must cover the full day ending at 24:00 (ends at {hour}:00).',
+  uploadPolicyErrPeriodsPercentSum: 'Period budget shares must sum to 100% (currently {sum}%).',
+  uploadPolicyErrHourlyBudgetRange: '1-hour budget is out of valid range.',
+  uploadPolicyErrHourlyBudgetTooLow:
+    '1-hour budget is too low for floor speed {floor} KB/s (minimum {min}).',
+  uploadPolicyErrFloorExceedsSustained:
+    'Floor speed ({floor} KB/s) cannot exceed sustained high-speed threshold ({max} KB/s).',
+  uploadPolicyErrSustainedWindow:
+    'Sustained check window must be a multiple of 5 between 5 and 1440 minutes.',
+  uploadPolicyErrSustainedTrigger:
+    'Sustained trigger duration must be a multiple of 5 between 5 and {window} minutes.',
+  uploadPolicyErrSustainedCooldown: 'Cooldown duration must be between 5 and 1440 minutes.',
+  uploadPolicyErrSustainedDaily:
+    '24h high-speed cap must be a multiple of 5 between 0 and 1440 minutes.',
+  uploadPolicyErrDailyBudgetRange: '24-hour budget is out of valid range.',
+  uploadPolicyErrDailyBudgetTooLow:
+    '24-hour budget is too low for floor speed {floor} KB/s (minimum {min}).',
+  uploadPolicyErrMultiDayThreshold: 'Multi-day threshold must be between 1% and 100%.',
+  uploadPolicyErrMultiDayDays: 'Multi-day consecutive days must be between 1 and 7.',
+  uploadPolicyErrMultiDayFactor: 'Multi-day budget factor must be in [0.4, 1.0).',
+  uploadPolicyErrMonthlyBudgetRange: '30-day budget is out of valid range.',
+  uploadPolicyErrMonthlyBudgetTooLow:
+    '30-day budget is too low for floor speed {floor} KB/s (minimum {min}).',
+  uploadPolicyErrPeerLimitRange: 'Global peer limit must be between {min} and {max}.',
+
+  // Daily history
+  uploadPolicyHistoryTitle: 'Daily upload history',
+  uploadPolicyHistoryDays30: 'Last 30 days',
+  uploadPolicyHistoryDays90: 'Last 90 days',
+  uploadPolicyExportCsv: 'Export CSV',
+  uploadPolicyHistoryEmpty: 'No daily upload records yet.',
+  uploadPolicyHistoryColDate: 'Date',
+  uploadPolicyHistoryColRaw: 'Seed upload',
+  uploadPolicyHistoryColEstimated: 'Estimated (×1.1)',
+  uploadPolicyHistoryColNote: 'Note',
+  uploadPolicyHistoryEstimatedTag: 'Includes downtime estimate',
+  uploadPolicyHistoryCsvNote:
+    'CSV is generated locally in your browser without torrent names, trackers, or account info.',
+
+  // Acceptance report
+  uploadPolicyReportTitle: 'Acceptance report',
+  uploadPolicyReportDisclaimer:
+    'This report only verifies that the policy executed as designed; it does not mean your ISP will not throttle your line.',
+  uploadPolicyReportRange_24: '24 hours',
+  uploadPolicyReportRange_48: '48 hours',
+  uploadPolicyReportRange_168: '7 days',
+  uploadPolicyReportRange_720: '30 days',
+  uploadPolicyReportDownloadJson: 'Download report JSON',
+  uploadPolicyReportDownloadJsonl: 'Download raw audit JSONL',
+  uploadPolicyVerdict_pass: 'Pass',
+  uploadPolicyVerdict_warn: 'Warning',
+  uploadPolicyVerdict_fail: 'Fail',
+  uploadPolicyVerdict_insufficient: 'Insufficient data',
+  uploadPolicyCheckLevel_pass: 'Pass',
+  uploadPolicyCheckLevel_warn: 'Warning',
+  uploadPolicyCheckLevel_fail: 'Fail',
+  uploadPolicyCheckLevel_not_covered: 'Not covered',
+  uploadPolicyCheck_data_coverage: 'Data coverage',
+  uploadPolicyCheck_unlimited_duration: 'Unlimited upload duration',
+  uploadPolicyCheck_overspeed: 'Actual upload over limit',
+  uploadPolicyCheck_window_1h: '1-hour rolling window',
+  uploadPolicyCheck_window_24h: '24-hour rolling window',
+  uploadPolicyCheck_window_30d: '30-day rolling window',
+  uploadPolicyCheck_write_reliability: 'Write & readback reliability',
+  uploadPolicyCheck_state_anomalies: 'State anomalies',
+  uploadPolicyCheck_ledger_reconciliation: 'Ledger reconciliation',
+  uploadPolicyReportCoverage: 'Coverage',
+  uploadPolicyReportActiveTime: 'Active time',
+  uploadPolicyReportTotalUpload: 'Total upload (raw / est.)',
+  uploadPolicyReportSpeedStats: 'Avg / Peak speed',
+  uploadPolicyReportCorruptLines: 'Skipped corrupt lines: {count}',
+  uploadPolicyReportMeasuredLimit: 'Measured: {measured} · Limit: {limit}',
+  uploadPolicyReportAnomalyMore: 'Showing {shown} of {total} anomalies.',
 };
 export const zh: Record<keyof typeof en, string> = {
   settings_basic: '基本设置',
@@ -1161,4 +1410,230 @@ export const zh: Record<keyof typeof en, string> = {
   relocationLockedHint: '需等待迁移结束或先取消作业。',
   relocationLockedSelection:
     '所选任务中有 {count} 项正在后台迁移中，请等待迁移结束或先取消作业后再执行此操作。',
+
+  // Smart upload policy
+  uploadPolicyTitle: '智能上传限流',
+  uploadPolicyScopeNote:
+    '仅管理 Transmission 的上传限速。默认值为保守估计，不是运营商标准，也不承诺线路不会被限速。',
+  uploadPolicyRefresh: '刷新',
+  uploadPolicyEnable: '启用智能上传限流',
+  uploadPolicyThrottledMode: '线路已被限速',
+  uploadPolicyThrottledModeHint: '开启后固定为最低速度；关闭后日预算和月预算将分 3 周逐步恢复。',
+  uploadPolicySaving: '正在向旁路服务提交更改…',
+  uploadPolicySaved: '智能上传限流已更新。',
+  uploadPolicyManagedBadge: '由智能限流管理',
+  uploadPolicyManagedFieldsOmitted: '已跳过由智能限流管理的字段：{fields}',
+  uploadPolicyImportManagedSkipped: '智能限流运行中，导入时将自动跳过以下字段：{fields}',
+
+  // Availability states
+  uploadPolicyUnavailable_absent:
+    '未安装旁路服务（twui-helper）。下方原有的 Transmission 带宽设置仍可正常使用。',
+  uploadPolicyUnavailable_offline: '旁路服务离线或无法连接（502/网络异常），正在等待恢复。',
+  uploadPolicyUnavailable_unauthorized:
+    '旁路服务认证失败，请使用有效的 Transmission 凭据重新登录。',
+  uploadPolicyUnavailable_incompatible: '旁路服务 API 版本与当前界面不兼容。',
+  uploadPolicyUnavailable_unsupported:
+    '旁路服务版本过旧，尚未支持智能上传限流，请升级套件；后台迁移功能不受影响。',
+  uploadPolicyUnavailable_upstream_unavailable: 'Transmission 不可达，修改或关闭请求未被受理。',
+  uploadPolicyUnavailable_unknown: '正在检测旁路服务状态…',
+  uploadPolicyLastKnownState: '上次已知状态',
+  uploadPolicyStateUnknown: '状态未知',
+
+  // Status badges
+  uploadPolicyStatus_off: '已关闭',
+  uploadPolicyStatus_enabling: '正在接管',
+  uploadPolicyStatus_restoring: '正在恢复原值',
+  uploadPolicyStatus_ok: '运行中',
+  uploadPolicyStatus_ledger_reset: '记录已重置（日预算减半）',
+  uploadPolicyStatus_ineffective: '限速疑似未生效',
+  uploadPolicyStatus_overridden: '已被备用限速覆盖',
+  uploadPolicyStatus_unreachable: 'Transmission 不可达',
+  uploadPolicyStatus_target_mismatch: 'RPC 目标已变更',
+  uploadPolicyStatus_snapshot_invalid: '原值快照损坏',
+
+  // Status alerts & resolution
+  uploadPolicyUnlimitedWarning:
+    '警告：Transmission 当前处于不限速状态！请立即检查备用限速设置或策略状态。',
+  uploadPolicyOverriddenAlert: '智能限流当前已被 Transmission 备用限速覆盖。',
+  uploadPolicyIneffectiveAlert:
+    '实测上传速度已连续超过限速 1.5 倍达 10 分钟，请检查是否存在不受全局限速约束的种子。',
+  uploadPolicyUnreachableAlert:
+    '旁路服务暂时无法连接 Transmission，恢复连接后将自动核对并补写限速。',
+  uploadPolicyLedgerResetAlert: '用量记录文件损坏并已重置，24 小时内日预算自动减半。',
+  uploadPolicySnapshotInvalidTitle: '原值快照损坏',
+  uploadPolicySnapshotInvalidDesc:
+    '因无法读取启用前保存的原始设置快照，策略已停止写入。确认后将以当前 Transmission 设置为准并回到关闭状态。',
+  uploadPolicySnapshotInvalidAction: '以当前 Transmission 设置为准',
+  uploadPolicySnapshotInvalidConfirm:
+    '确认清除损坏的快照，并以当前 Transmission 设置为准回到关闭状态？',
+  uploadPolicyTargetMismatchTitle: 'Transmission RPC 地址已变更',
+  uploadPolicyTargetMismatchDesc:
+    '保存的原值快照来自不同的 RPC 地址（{url}）。请确认是否为同一实例后再决定继续或丢弃快照。',
+  uploadPolicyTargetConfirmSame: '确认是同一实例并继续',
+  uploadPolicyTargetDiscard: '丢弃旧快照并关闭策略',
+
+  // Warnings
+  uploadPolicyWarning_ledger_reset: '用量记录已重置，24 小时内日预算临时降至 50%。',
+  uploadPolicyWarning_alt_speed_time_enabled:
+    'Transmission 的备用限速计划仍处于开启状态，到达时段后会覆盖本策略。',
+  uploadPolicyWarning_unrestricted_torrents:
+    '有 {count} 个种子未遵循全局限速（honorsSessionLimits=false）。',
+  uploadPolicyWarning_audit_write_failed: '审计日志近期写入失败，不影响正常限速。',
+
+  // Limiting layers
+  uploadPolicyLayer_none: '未生效',
+  uploadPolicyLayer_throttled_mode: '线路已被限速模式（最低速度）',
+  uploadPolicyLayer_instant: '瞬时上限限制',
+  uploadPolicyLayer_period: '当前时段规则限制',
+  uploadPolicyLayer_hourly: '滚动 1 小时预算限制',
+  uploadPolicyLayer_sustained_cooldown: '持续高速冷却中',
+  uploadPolicyLayer_sustained_daily: '24 小时高速总时长限制',
+  uploadPolicyLayer_daily: '滚动 24 小时预算限制',
+  uploadPolicyLayer_monthly: '滚动 30 天预算限制',
+  uploadPolicyLayer_unknown: '策略规则限制',
+
+  // Live metrics
+  uploadPolicyCurrentLimit: '当前生效上传限速',
+  uploadPolicyUnlimitedLabel: '不限速',
+  uploadPolicyReasonPrefix: '受{reason}',
+  uploadPolicyReasonOverridden: '当前由备用限速控制',
+  uploadPolicyAtFloorBadge: '已降至最低速度',
+  uploadPolicyTargetSpeed: '策略目标',
+  uploadPolicyActualSpeed: '当前实测上传',
+  uploadPolicyPeerTarget: '全局连接数上限',
+  uploadPolicySource_policy: '智能限流',
+  uploadPolicySource_normal: '普通限速',
+  uploadPolicySource_alt_speed: '备用限速',
+  uploadPolicyRecoveryBanner: '恢复期：第 {week} 周（预算 {percent}%），预计结束于 {endsAt}。',
+  uploadPolicySkipRecovery: '跳过恢复期',
+  uploadPolicySkipRecoveryConfirm: '确认跳过逐步恢复期，立即将日预算和月预算恢复至 100%？',
+  uploadPolicyMultiDayHalved: '多日规则生效：今日日预算已调整为 {percent}%。',
+  uploadPolicyCooldownBanner: '持续高速冷却中，预计解除时间：{until}。',
+
+  // Windows
+  uploadPolicyWindowsTitle: '各窗口用量与预算（估算用量 = 种子上传 × 1.1）',
+  uploadPolicyWindow_period: '当前时段（{start}:00–{end}:00）',
+  uploadPolicyWindow_hourly: '滚动 1 小时',
+  uploadPolicyWindow_daily: '滚动 24 小时',
+  uploadPolicyWindow_monthly: '滚动 30 天',
+  uploadPolicyWindowAllowed: '当前允许 {speed}',
+
+  // Alt-speed conflict modal (D6)
+  uploadPolicyAltConflictTitle: '备用限速冲突确认',
+  uploadPolicyAltConflictBody:
+    'Transmission 当前已开启备用限速或其计划任务，会覆盖普通上传限速。为避免切换瞬间出现不限速，确认后将先由旁路服务接管普通上传限速，再关闭备用限速及计划。',
+  uploadPolicyAltConflictConfirm: '先接管再关闭备用限速',
+  uploadPolicyAltDisableFailed:
+    '策略已启用并接管普通限速，但关闭 Transmission 备用限速失败（{error}）。当前仍已被备用限速覆盖。',
+
+  // Advanced settings
+  uploadPolicyAdvancedTitle: '高级设置',
+  uploadPolicyAdvancedDefaultNote:
+    '默认值为保守估计，不是运营商标准。单位按十进制换算：1 KB = 1000 字节，1 GB = 10⁹ 字节。',
+  uploadPolicyFloorKbps: '最低速度（KB/s）',
+  uploadPolicyInstantMax: '瞬时上限（KB/s，不可关闭）',
+  uploadPolicyPeriodsEnable: '分时段限速与预算分配',
+  uploadPolicyPeriodStart: '开始（时）',
+  uploadPolicyPeriodEnd: '结束（时）',
+  uploadPolicyPeriodMax: '上限（KB/s）',
+  uploadPolicyPeriodPercent: '日预算占比（%）',
+  uploadPolicyAddSlot: '新增时段',
+  uploadPolicyRemoveSlot: '删除',
+  uploadPolicyHourlyEnable: '滚动 1 小时预算（GB）',
+  uploadPolicySustainedEnable: '持续高速与 24 小时高速时长控制',
+  uploadPolicySustainedHighKbps: '高速阈值（KB/s）',
+  uploadPolicySustainedWindowMin: '统计窗口（分钟）',
+  uploadPolicySustainedTriggerMin: '触发时长（分钟）',
+  uploadPolicySustainedCooldownMin: '冷却时长（分钟）',
+  uploadPolicySustainedDailyMin: '24 小时高速上限（分钟）',
+  uploadPolicyDailyEnable: '滚动 24 小时预算（GB）',
+  uploadPolicyMultiDayEnable: '连续高用量减半',
+  uploadPolicyMultiDayThreshold: '触发占比（%）',
+  uploadPolicyMultiDayDays: '连续天数',
+  uploadPolicyMultiDayFactor: '预算系数（0.4–0.99）',
+  uploadPolicyMonthlyEnable: '滚动 30 天预算（GB）',
+  uploadPolicyPeerLimitEnable: '全局连接数上限',
+  uploadPolicyPeerLimitMax: '最大全局连接数',
+  uploadPolicySaveAdvanced: '保存高级设置',
+  uploadPolicyResetDefaults: '恢复默认值',
+  uploadPolicyResetDefaultsConfirm: '确认将所有智能上传限流参数恢复为默认值？',
+
+  // Validation errors
+  uploadPolicyErrFloorRange: '最低速度须为 {min}–{max} KB/s 之间的整数。',
+  uploadPolicyErrInstantRequired: '瞬时上限不可关闭。',
+  uploadPolicyErrSpeedRange: '速度上限（{field}）须在 {min}–{max} KB/s 之间。',
+  uploadPolicyErrFloorExceedsInstant: '最低速度（{floor} KB/s）不能高于瞬时上限（{max} KB/s）。',
+  uploadPolicyErrPeriodsEmpty: '启用时段规则时至少需要一个时段。',
+  uploadPolicyErrPeriodBounds: '第 {index} 个时段须满足 0 ≤ 开始 < 结束 ≤ 24 且不得跨零点。',
+  uploadPolicyErrPeriodSpeedRange: '第 {index} 个时段的限速须在 {min}–{max} KB/s 之间。',
+  uploadPolicyErrFloorExceedsPeriod:
+    '最低速度（{floor} KB/s）不能高于第 {index} 个时段的限速（{max} KB/s）。',
+  uploadPolicyErrPeriodPercentRange: '第 {index} 个时段的预算占比须在 0%–100% 之间。',
+  uploadPolicyErrPeriodsStart: '时段必须覆盖全天并从 00:00 开始（当前从 {hour}:00 开始）。',
+  uploadPolicyErrPeriodsOverlap: '时段 {a} 与 {b} 存在重叠。',
+  uploadPolicyErrPeriodsGap: '时段在 {from}:00 到 {to}:00 之间存在空缺。',
+  uploadPolicyErrPeriodsEnd: '时段必须覆盖全天并在 24:00 结束（当前在 {hour}:00 结束）。',
+  uploadPolicyErrPeriodsPercentSum: '各时段预算占比合计必须为 100%（当前为 {sum}%）。',
+  uploadPolicyErrHourlyBudgetRange: '1 小时预算超出有效范围。',
+  uploadPolicyErrHourlyBudgetTooLow: '1 小时预算过低，在最低速度 {floor} KB/s 下至少需要 {min}。',
+  uploadPolicyErrFloorExceedsSustained: '最低速度（{floor} KB/s）不能高于高速阈值（{max} KB/s）。',
+  uploadPolicyErrSustainedWindow: '统计窗口须为 5–1440 分钟且为 5 的倍数。',
+  uploadPolicyErrSustainedTrigger: '触发时长须为 5–{window} 分钟且为 5 的倍数。',
+  uploadPolicyErrSustainedCooldown: '冷却时长须为 5–1440 分钟。',
+  uploadPolicyErrSustainedDaily: '24 小时高速上限须为 0–1440 分钟且为 5 的倍数。',
+  uploadPolicyErrDailyBudgetRange: '24 小时预算超出有效范围。',
+  uploadPolicyErrDailyBudgetTooLow: '24 小时预算过低，在最低速度 {floor} KB/s 下至少需要 {min}。',
+  uploadPolicyErrMultiDayThreshold: '多日触发占比须在 1%–100% 之间。',
+  uploadPolicyErrMultiDayDays: '连续高用量天数须在 1–7 之间。',
+  uploadPolicyErrMultiDayFactor: '多日预算系数须在 [0.4, 1.0) 范围内。',
+  uploadPolicyErrMonthlyBudgetRange: '30 天预算超出有效范围。',
+  uploadPolicyErrMonthlyBudgetTooLow: '30 天预算过低，在最低速度 {floor} KB/s 下至少需要 {min}。',
+  uploadPolicyErrPeerLimitRange: '全局连接数上限须在 {min}–{max} 之间。',
+
+  // Daily history
+  uploadPolicyHistoryTitle: '每日上传记录',
+  uploadPolicyHistoryDays30: '最近 30 天',
+  uploadPolicyHistoryDays90: '最近 90 天',
+  uploadPolicyExportCsv: '导出 CSV',
+  uploadPolicyHistoryEmpty: '暂无每日上传记录。',
+  uploadPolicyHistoryColDate: '日期',
+  uploadPolicyHistoryColRaw: '种子上传量',
+  uploadPolicyHistoryColEstimated: '估算用量（×1.1）',
+  uploadPolicyHistoryColNote: '备注',
+  uploadPolicyHistoryEstimatedTag: '含停机估算',
+  uploadPolicyHistoryCsvNote: 'CSV 仅在浏览器本机生成，不含种子名称、Tracker 或账号信息。',
+
+  // Acceptance report
+  uploadPolicyReportTitle: '验收报告',
+  uploadPolicyReportDisclaimer: '报告只证明策略按设计执行，不代表运营商不会限速。',
+  uploadPolicyReportRange_24: '24 小时',
+  uploadPolicyReportRange_48: '48 小时',
+  uploadPolicyReportRange_168: '7 天',
+  uploadPolicyReportRange_720: '30 天',
+  uploadPolicyReportDownloadJson: '下载报告 JSON',
+  uploadPolicyReportDownloadJsonl: '下载原始 JSONL',
+  uploadPolicyVerdict_pass: '通过',
+  uploadPolicyVerdict_warn: '警告',
+  uploadPolicyVerdict_fail: '不通过',
+  uploadPolicyVerdict_insufficient: '数据不足',
+  uploadPolicyCheckLevel_pass: '通过',
+  uploadPolicyCheckLevel_warn: '警告',
+  uploadPolicyCheckLevel_fail: '不通过',
+  uploadPolicyCheckLevel_not_covered: '未覆盖',
+  uploadPolicyCheck_data_coverage: '数据覆盖率',
+  uploadPolicyCheck_unlimited_duration: '不限速时长',
+  uploadPolicyCheck_overspeed: '实际上传超出限速',
+  uploadPolicyCheck_window_1h: '滚动 1 小时窗口',
+  uploadPolicyCheck_window_24h: '滚动 24 小时窗口',
+  uploadPolicyCheck_window_30d: '滚动 30 天窗口',
+  uploadPolicyCheck_write_reliability: '写入与读回可靠性',
+  uploadPolicyCheck_state_anomalies: '状态异常',
+  uploadPolicyCheck_ledger_reconciliation: '账本对照',
+  uploadPolicyReportCoverage: '数据覆盖率',
+  uploadPolicyReportActiveTime: '有效运行时长',
+  uploadPolicyReportTotalUpload: '累计上传（种子 / 估算）',
+  uploadPolicyReportSpeedStats: '均速 / 峰值速度',
+  uploadPolicyReportCorruptLines: '跳过残缺行：{count}',
+  uploadPolicyReportMeasuredLimit: '实测：{measured} · 界限：{limit}',
+  uploadPolicyReportAnomalyMore: '已显示 {shown} / 共 {total} 条异常。',
 };

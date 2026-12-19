@@ -453,3 +453,108 @@ func TestRotatingFileConcurrentWrites(t *testing.T) {
 		t.Fatalf("unique lines = %d, want %d", len(seen), totalLines)
 	}
 }
+
+func TestRotatingFileMultiBackupShiftAndPermissions(t *testing.T) {
+	t.Run("invalid_max_backups", func(t *testing.T) {
+		p := filepath.Join(t.TempDir(), "bad.log")
+		if _, err := newRotatingFileWithOptions(p, 100, 0, 0o644); err == nil {
+			t.Fatal("expected error for maxBackups=0")
+		}
+		if _, err := newRotatingFileWithOptions(p, 100, -2, 0o600); err == nil {
+			t.Fatal("expected error for negative maxBackups")
+		}
+	})
+
+	t.Run("three_backups_and_upgrade_existing_dot1", func(t *testing.T) {
+		dir := t.TempDir()
+		p := filepath.Join(dir, "twui-helper.log")
+		// Simulate upgrade from older helper that already had a .1 backup.
+		if err := os.WriteFile(p+".1", []byte("legacy-dot1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		rf, err := newRotatingFileWithOptions(p, 15, defaultLogMaxBackups, 0o644)
+		if err != nil {
+			t.Fatalf("newRotatingFileWithOptions: %v", err)
+		}
+		defer rf.Close()
+
+		// 1st write fills active; 2nd rotates active->.1 and legacy .1->.2;
+		// 3rd shifts .2->.3, .1->.2, active->.1; 4th drops legacy .3.
+		rounds := []string{"round-001\n", "round-002\n", "round-003\n", "round-004\n"}
+		for i, line := range rounds {
+			if _, err := rf.Write([]byte(line)); err != nil {
+				t.Fatalf("write %d: %v", i, err)
+			}
+			if i == 1 {
+				// After 1st rotation, legacy .1 must now be at .2.
+				got2, err := os.ReadFile(p + ".2")
+				if err != nil || string(got2) != "legacy-dot1\n" {
+					t.Fatalf("expected legacy .1 at .2 after first rotation, got (%q, %v)", got2, err)
+				}
+			}
+		}
+
+		wantFiles := map[string]string{
+			p:        "round-004\n",
+			p + ".1": "round-003\n",
+			p + ".2": "round-002\n",
+			p + ".3": "round-001\n",
+		}
+		for path, want := range wantFiles {
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read %s: %v", path, err)
+			}
+			if string(got) != want {
+				t.Fatalf("%s = %q, want %q", path, got, want)
+			}
+		}
+		if _, err := os.Stat(p + ".4"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected no .4 backup, err=%v", err)
+		}
+	})
+
+	t.Run("audit_five_backups_mode_600", func(t *testing.T) {
+		dir := t.TempDir()
+		p := filepath.Join(dir, auditFileName)
+		rf, err := newRotatingFileWithOptions(p, 12, defaultAuditMaxBackups, 0o600)
+		if err != nil {
+			t.Fatalf("newRotatingFileWithOptions: %v", err)
+		}
+		defer rf.Close()
+
+		for i := 1; i <= 8; i++ {
+			line := fmt.Sprintf("audit-%02d\n", i) // 9 bytes -> every write after 1st rotates
+			if _, err := rf.Write([]byte(line)); err != nil {
+				t.Fatalf("write %d: %v", i, err)
+			}
+		}
+
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Fatalf("audit file perm = %04o, want 0600", info.Mode().Perm())
+		}
+		for idx := 1; idx <= 5; idx++ {
+			bp := fmt.Sprintf("%s.%d", p, idx)
+			bInfo, err := os.Stat(bp)
+			if err != nil {
+				t.Fatalf("missing backup %s: %v", bp, err)
+			}
+			if bInfo.Mode().Perm() != 0o600 {
+				t.Fatalf("backup %s perm = %04o, want 0600", bp, bInfo.Mode().Perm())
+			}
+			raw, _ := os.ReadFile(bp)
+			want := fmt.Sprintf("audit-%02d\n", 8-idx)
+			if string(raw) != want {
+				t.Fatalf("%s = %q, want %q", bp, raw, want)
+			}
+		}
+		if _, err := os.Stat(p + ".6"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected no .6 backup, err=%v", err)
+		}
+	})
+}

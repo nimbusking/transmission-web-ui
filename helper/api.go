@@ -20,20 +20,27 @@ type apiServer struct {
 	roots    *Roots
 	settings *SettingsStore
 	jobs     *JobStore
+	policy   *PolicyController
 }
 
-func newAPIServer(auth *Authenticator, roots *Roots, settings *SettingsStore, jobs *JobStore) http.Handler {
+func newAPIServer(auth *Authenticator, roots *Roots, settings *SettingsStore, jobs *JobStore, policy *PolicyController) http.Handler {
 	s := &apiServer{
 		mux:      http.NewServeMux(),
 		auth:     auth,
 		roots:    roots,
 		settings: settings,
 		jobs:     jobs,
+		policy:   policy,
 	}
 
 	s.mux.HandleFunc("GET "+apiPrefix+"/health", s.handleHealth)
 	s.mux.HandleFunc("GET "+apiPrefix+"/status", s.requireAuth(s.handleStatus))
 	s.mux.HandleFunc("PUT "+apiPrefix+"/settings", s.requireAuth(s.handleUpdateSettings))
+	s.mux.HandleFunc("GET "+apiPrefix+"/upload-policy", s.requireAuth(s.handleGetUploadPolicy))
+	s.mux.HandleFunc("PUT "+apiPrefix+"/upload-policy", s.requireAuth(s.handlePutUploadPolicy))
+	s.mux.HandleFunc("GET "+apiPrefix+"/upload-policy/history", s.requireAuth(s.handleGetUploadPolicyHistory))
+	s.mux.HandleFunc("GET "+apiPrefix+"/upload-policy/audit/report", s.requireAuth(s.handleGetUploadPolicyAuditReport))
+	s.mux.HandleFunc("GET "+apiPrefix+"/upload-policy/audit", s.requireAuth(s.handleGetUploadPolicyAudit))
 	s.mux.HandleFunc("POST "+apiPrefix+"/relocations/preflight", s.requireAuth(s.handlePreflight))
 	s.mux.HandleFunc("POST "+apiPrefix+"/relocations", s.requireAuth(s.handleSubmitBatch))
 	s.mux.HandleFunc("GET "+apiPrefix+"/relocations", s.requireAuth(s.handleListJobs))
@@ -66,7 +73,23 @@ func (s *apiServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	s.mux.ServeHTTP(rec, r)
 	// Never log headers, credentials, or request bodies.
-	log.Printf("%s %s %d (%s)", r.Method, r.URL.Path, rec.status, time.Since(start).Round(time.Millisecond))
+	if !shouldSuppressAccessLog(r.Method, r.URL.Path, rec.status) {
+		log.Printf("%s %s %d (%s)", r.Method, r.URL.Path, rec.status, time.Since(start).Round(time.Millisecond))
+	}
+}
+
+func shouldSuppressAccessLog(method, path string, status int) bool {
+	if method != http.MethodGet || status != http.StatusOK {
+		return false
+	}
+	switch path {
+	case apiPrefix + "/upload-policy",
+		apiPrefix + "/upload-policy/audit",
+		apiPrefix + "/upload-policy/audit/report":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *apiServer) handleHealth(w http.ResponseWriter, _ *http.Request) {
@@ -116,6 +139,7 @@ func (s *apiServer) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		"service":               serviceName,
 		"version":               version,
 		"api":                   apiVersion,
+		"capabilities":          []string{"relocation", "upload-policy"},
 		"enabled":               st.Enabled,
 		"limit_mbps":            st.LimitMBps,
 		"delete_source_default": st.DeleteSourceDefault,
